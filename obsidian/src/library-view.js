@@ -35,6 +35,7 @@ import {clearSearchInput, createSearchInput} from "./search-field.js";
 import {createQuickNote, listQuickNotes} from "./quick-note-store.js";
 import {renderMapTool, teardownMapView} from "./map-view.js";
 import {renderReferenceMaps} from "./map-reference-view.js";
+import {renderCreatureTraits} from "./creature-traits-view.js";
 
 const BADGE_SORT_ICON = {
 	bestiary: "swords",
@@ -803,6 +804,17 @@ export class FiveEToolsLibraryView extends ItemView {
 			return;
 		}
 
+		if (item?.tool === "creaturetraits") {
+			this.searchRowEl.style.display = "none";
+			if (this.filterEl) this.filterEl.style.display = "none";
+			renderCreatureTraits(this.listEl, this.readerEl, {
+				plugin: this.plugin,
+				onOpenCreature: (doc) => { void this.plugin.openPreview(doc); },
+			});
+			this.docs = [];
+			return;
+		}
+
 		this.searchRowEl.style.display = "";
 		const showFilters = item?.id === "bestiary" || item?.id === "spell" || item?.id === "item";
 		if (this.filterEl) {
@@ -1019,6 +1031,7 @@ function clearListToolClasses (el) {
 		"fiveetools-characters",
 		"fiveetools-map",
 		"fiveetools-refmaps",
+		"fiveetools-traits",
 	);
 }
 

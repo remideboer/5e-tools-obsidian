@@ -101,7 +101,7 @@ flowchart TB
 | Creature stats | `entity-reader.js` + `creature-stat-footer.js` + `creature-scale.js` (Habitat/Treasure on compact monsters; habitat → bestiary filter; treasure link/dice → Loot Generator / roll popup; CR slider scales a copy with the DMG scaler, stores it on the open encounter group, and can save it as new homebrew; on a narrow panel the slider and Save homebrew sit on the next line; a touch screen shows the hover card on press-and-hold, and a tap still opens the entry; on iPad, Print card shares a picture of the card and the share sheet is where Print lives, [ADR 0011](adr/0011-ios-print-share.md)) |
 | Notes / tags | `note-writer.js`, `fivee-tag.js`, `link-suggest.js` |
 | Adventures / Books | `adventure-reader.js` + `entity-loader.js` (shared chapter TOC for `__prop` adventure/book; Insert note writes chapter files under `{notesFolder}/Adventure|Book/…`) |
-| Extra references | Deities, Vehicles (+ upgrades), Psionics, Rewards — standard list + compact via bundled JSON and search CAT allowlist in `node/build-obsidian.js` |
+| Extra references | Deities, Vehicles (+ upgrades), Psionics, Rewards — standard list + compact via bundled JSON and search CAT allowlist in `node/build-obsidian.js`. Creature Traits (`creature-traits-view.js`) lists every trait name from the bundled bestiary, with each wording and the creatures that use it. |
 
 ## Import rules of thumb
 

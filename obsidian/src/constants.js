@@ -90,6 +90,7 @@ export const LIBRARY_NAV = [
 		group: "References",
 		items: [
 			{id: "bestiary", label: "Bestiary", categories: ["bestiary"]},
+			{id: "creaturetraits", label: "Creature Traits", tool: "creaturetraits"},
 			{id: "trapshazards", label: "Traps & Hazards", categories: ["trap", "hazard"]},
 			{id: "objects", label: "Objects", categories: ["object"]},
 			{id: "cultsboons", label: "Cults & Boons", categories: ["cult", "boon"]},

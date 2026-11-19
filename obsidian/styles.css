@@ -5480,7 +5480,8 @@ body.is-mobile [data-fiveetools-hover="1"] {
 	margin: 4px 0;
 }
 
-.fiveetools-library__list.fiveetools-refmaps {
+.fiveetools-library__list.fiveetools-refmaps,
+.fiveetools-library__list.fiveetools-traits {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
@@ -5526,6 +5527,51 @@ body.is-mobile [data-fiveetools-hover="1"] {
 
 .fiveetools-refmaps__chapter-block {
 	margin: 12px 0 20px;
+}
+
+.fiveetools-traits {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.fiveetools-traits__list {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+
+.fiveetools-traits__row,
+.fiveetools-traits__creature {
+	display: block;
+	width: 100%;
+	text-align: left;
+	background: transparent;
+	border: none;
+	color: var(--text-normal);
+	cursor: pointer;
+	padding: 3px 4px;
+}
+
+.fiveetools-traits__row.is-selected,
+.fiveetools-traits__row:hover,
+.fiveetools-traits__creature:hover {
+	background: var(--background-modifier-hover);
+}
+
+.fiveetools-traits__variant {
+	margin: 0 0 1.2em;
+}
+
+.fiveetools-traits__creatures {
+	display: flex;
+	flex-direction: column;
+	margin-top: 0.4em;
+}
+
+.fiveetools-traits__creature {
+	width: auto;
+	color: var(--text-accent);
 }
 
 .fiveetools-refmaps__map {
