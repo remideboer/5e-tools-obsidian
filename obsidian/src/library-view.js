@@ -371,10 +371,24 @@ export class FiveEToolsLibraryView extends ItemView {
 		const inList = (this.docs || []).some(it => sameDoc(it, doc));
 		if (navChanged || !inList) this.refreshList();
 		await this.openDoc(doc);
+		this.restoreListScroll();
+	}
+
+	restoreListScroll () {
+		const top = this._keepListScroll;
+		const list = this.listEl;
+		if (top == null || !list) return;
+		list.scrollTop = top;
+		window.requestAnimationFrame(() => {
+			if (this.listEl && this._keepListScroll === top) this.listEl.scrollTop = top;
+			if (this._keepListScroll === top) this._keepListScroll = null;
+		});
 	}
 
 	renderNav () {
 		const el = this.navGroupsEl || this.navEl;
+		const scroller = this.navEl || el;
+		const scrollTop = scroller?.scrollTop || 0;
 		el.empty();
 		for (const group of LIBRARY_NAV) {
 			el.createEl("div", {cls: "fiveetools-library__group", text: group.group});
@@ -386,6 +400,7 @@ export class FiveEToolsLibraryView extends ItemView {
 				btn.addEventListener("click", () => this.selectNav(item.id));
 			}
 		}
+		if (scroller) scroller.scrollTop = scrollTop;
 	}
 
 	listSortForNav (navId = this.navId) {
@@ -938,6 +953,11 @@ export class FiveEToolsLibraryView extends ItemView {
 				cls: `fiveetools-library__row${active ? " is-selected" : ""}`,
 			});
 			paintLibraryRow(row, doc);
+			row.addEventListener("mousedown", (evt) => {
+				if (evt.button !== 0) return;
+				evt.preventDefault();
+				this._keepListScroll = this.listEl?.scrollTop || 0;
+			});
 			row.addEventListener("click", () => this.navigateToDoc(doc));
 		}
 	}
