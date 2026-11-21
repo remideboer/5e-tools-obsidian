@@ -129,17 +129,18 @@ export function generateDungeon (seed, options = "medium") {
 		a: 0,
 		b: null,
 	});
+	const reserved = doors.map(approachCell);
 
 	let misses = 0;
 	while (properRooms(rooms) < target && misses < target * 12) {
 		const parent = pickParent(rooms, rng);
-		const added = grow(parent, rooms, doors, rng, order);
+		const added = grow(parent, rooms, doors, rng, order, reserved);
 		if (added) misses = 0;
 		else misses++;
 	}
 
 	addLoops(rooms, doors, rng, order);
-	addCorridors(rooms, doors, rng, target, order);
+	addCorridors(rooms, doors, rng, target, order, reserved);
 	const stairs = farthestRoom(rooms, doors);
 	if (tags.includes("backdoor")) {
 		const dist = distances(rooms, doors);
@@ -183,7 +184,7 @@ function properRooms (rooms) {
 	return rooms.filter(room => room.w > 1 && room.h > 1).length;
 }
 
-function grow (parent, rooms, doors, rng, order) {
+function grow (parent, rooms, doors, rng, order, reserved) {
 	const face = OPP[parent.entrance];
 	const left = LEFT[face];
 	const right = RIGHT[face];
@@ -201,13 +202,13 @@ function grow (parent, rooms, doors, rng, order) {
 	else if (roll < 0.86) specs = oneSide(parent, face, rng);
 	else specs = [...oneSide(parent, face, rng), ...symPair(parent, left, right, rng, false)];
 
-	let placed = placeSpecs(parent, rooms, specs);
+	let placed = placeSpecs(parent, rooms, specs, reserved);
 	if (!placed.length) {
 		const side = shuffle([left, right, face], rng)[0];
-		placed = placeSpecs(parent, rooms, oneSide(parent, side, rng));
+		placed = placeSpecs(parent, rooms, oneSide(parent, side, rng), reserved);
 	}
 	let added = 0;
-	for (const rect of placed) if (addChild(parent, rect, rooms, doors)) added++;
+	for (const rect of placed) if (addChild(parent, rect, rooms, doors, reserved)) added++;
 	return added;
 }
 
@@ -236,16 +237,16 @@ function oneSide (parent, side, rng) {
 	return [{side, ...size, shift: shifts[Math.floor(rng() * shifts.length)]}];
 }
 
-function placeSpecs (parent, rooms, specs) {
+function placeSpecs (parent, rooms, specs, reserved) {
 	const placed = [];
 	for (const spec of specs) {
-		const rect = tryPlace(parent, rooms, spec, placed);
+		const rect = tryPlace(parent, rooms, spec, placed, reserved);
 		if (rect) placed.push(rect);
 	}
 	return placed;
 }
 
-function tryPlace (parent, rooms, spec, extra) {
+function tryPlace (parent, rooms, spec, extra, reserved) {
 	const rect = rectOn(parent, spec.side, spec.w, spec.h, spec.shift);
 	const gap = gapBetween(parent, rect);
 	if (!gap) return null;
@@ -253,11 +254,12 @@ function tryPlace (parent, rooms, spec, extra) {
 		if (other === parent) continue;
 		if (tooClose(rect, other)) return null;
 	}
+	if ((reserved || []).some(cell => tooClose(rect, cell) || tooClose(gap, cell))) return null;
 	if (gapBlocked(gap, rooms.concat(extra), new Set([parent.id]))) return null;
 	return {...rect, entrance: OPP[spec.side]};
 }
 
-function addChild (parent, rect, rooms, doors) {
+function addChild (parent, rect, rooms, doors, reserved) {
 	const room = {
 		id: rooms.length,
 		x: rect.x,
@@ -269,7 +271,7 @@ function addChild (parent, rect, rooms, doors) {
 	};
 	const gap = gapBetween(parent, room);
 	rooms.push(room);
-	if (!gap || gapBlocked(gap, rooms, new Set([parent.id, room.id]))) {
+	if (!gap || gapBlocked(gap, rooms, new Set([parent.id, room.id])) || (reserved || []).some(cell => tooClose(gap, cell))) {
 		rooms.pop();
 		return false;
 	}
@@ -322,7 +324,7 @@ function addLoops (rooms, doors, rng, order) {
 	}
 }
 
-function addCorridors (rooms, doors, rng, target, order) {
+function addCorridors (rooms, doors, rng, target, order, reserved) {
 	let added = 0;
 	const cap = order === "winding" ? 4 : order === "ordered" ? 0 : 2;
 	const chance = order === "winding" ? 0.75 : 0.45;
@@ -337,6 +339,7 @@ function addCorridors (rooms, doors, rng, target, order) {
 		if (added >= cap || rooms.length >= target + cap) break;
 		if (rng() > chance) continue;
 		if (gapBlocked(gap, rooms, new Set([gap.a, gap.b]))) continue;
+		if ((reserved || []).some(cell => tooClose(gap, cell))) continue;
 		const room = {
 			id: rooms.length,
 			x: gap.x,
@@ -670,6 +673,11 @@ function mapSymbols (rng, tags, rooms, doors, stairs, secrets) {
 		symbols.push({file: "DoorSecret1x1.png", ...wallToward(from, to), a: secret.a, b: secret.b});
 	}
 	return symbols;
+}
+
+function approachCell (door) {
+	if (door.axis === "h") return {x: door.x, y: door.out === "n" ? door.y - 1 : door.y, w: door.len || 1, h: 1};
+	return {x: door.out === "w" ? door.x - 1 : door.x, y: door.y, w: 1, h: door.len || 1};
 }
 
 function symbolAtDoor (door, file) {

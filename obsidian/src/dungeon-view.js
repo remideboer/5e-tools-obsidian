@@ -296,6 +296,7 @@ export function dungeonSvg (dungeon, {notes = "default", symbols = false, symbol
 
 	for (const door of dungeon.doors || []) {
 		if (door.kind !== "entrance" && door.kind !== "backdoor") continue;
+		if (!doorApproachOpen(door, rooms)) continue;
 		const dir = OUT[door.out || "s"];
 		const x = gx(door.axis === "h" ? door.x + 0.5 : door.x);
 		const y = gy(door.axis === "h" ? door.y : door.y + 0.5);
@@ -514,6 +515,13 @@ function edgeIsOutside (room, edge, rooms) {
 
 function containsRoom (room, point) {
 	return point.x > room.x && point.x < room.x + room.w && point.y > room.y && point.y < room.y + room.h;
+}
+
+function doorApproachOpen (door, rooms) {
+	const cell = door.axis === "h"
+		? {x: door.x, y: door.out === "n" ? door.y - 1 : door.y, w: door.len || 1, h: 1}
+		: {x: door.out === "w" ? door.x - 1 : door.x, y: door.y, w: 1, h: door.len || 1};
+	return !rooms.some(room => room.x < cell.x + cell.w && room.x + room.w > cell.x && room.y < cell.y + cell.h && room.y + room.h > cell.y);
 }
 
 function waterShape (room, spaces, gx, gy, cell, attr, round) {
