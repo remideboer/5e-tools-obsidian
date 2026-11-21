@@ -257,26 +257,42 @@ export function dungeonSvg (dungeon, {notes = "default", symbols = false, symbol
 		}
 	}
 
+	const wallParts = [];
+	const hatchEdges = [];
 	for (const room of rooms) {
 		if (room.shape === "round") continue;
 		for (const edge of roomEdges(room, dungeon.doors || [])) {
 			const outside = edgeIsOutside(room, edge, rooms);
-			const edgeLen = Math.hypot(gx(edge.x2) - gx(edge.x1), gy(edge.y2) - gy(edge.y1));
+			const x1 = gx(edge.x1);
+			const y1 = gy(edge.y1);
+			const x2 = gx(edge.x2);
+			const y2 = gy(edge.y2);
+			const edgeLen = Math.hypot(x2 - x1, y2 - y1);
 			if (!outside || dungeon.built) {
-				if (dungeon.built && outside && edgeLen >= cell * 1.25 && !facesNearbyRoom(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, roomPx, cell)) {
-					parts.push(hatchBand(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, `dh-${hatchId++}`, attr, rng, hatchDrawn, roomPx));
-				}
-				parts.push(line(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
+				if (dungeon.built && outside && edgeLen >= 8) hatchEdges.push({x1, y1, x2, y2, out: edge.out});
+				wallParts.push(line(x1, y1, x2, y2, attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
 				continue;
 			}
-			const pts = jitterEdge(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, rng);
-			parts.push(`<polyline points="${pts.map(pt => `${n(pt[0])},${n(pt[1])}`).join(" ")}" ${attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)}/>`);
+			const pts = jitterEdge(x1, y1, x2, y2, edge.out, rng);
+			wallParts.push(`<polyline points="${pts.map(pt => `${n(pt[0])},${n(pt[1])}`).join(" ")}" ${attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)}/>`);
 			for (let i = 1; i < pts.length - 1; i += 1) {
 				const len = 5 + rng() * 6;
-				parts.push(line(pts[i][0], pts[i][1], pts[i][0] + edge.out[0] * len, pts[i][1] + edge.out[1] * len, attr("fiveetools-dungeon__fringe", `fill="none" stroke="#1c1915" stroke-width="0.8"`)));
+				wallParts.push(line(pts[i][0], pts[i][1], pts[i][0] + edge.out[0] * len, pts[i][1] + edge.out[1] * len, attr("fiveetools-dungeon__fringe", `fill="none" stroke="#1c1915" stroke-width="0.8"`)));
 			}
 		}
 	}
+	const hatched = [];
+	for (const edge of mergeHatchEdges(hatchEdges)) {
+		const depth = hatchDepth(edge.x1, edge.y1, edge.x2, edge.y2, edge.out, roomPx);
+		if (depth < 6) continue;
+		hatched.push({...edge, depth});
+	}
+	const cornerExtra = cornerExtensions(hatched, roomPx);
+	hatched.forEach((edge, index) => {
+		const extra = cornerExtra[index];
+		parts.push(hatchBand(edge.x1, edge.y1, edge.x2, edge.y2, edge.out, `dh-${hatchId++}`, attr, rng, hatchDrawn, roomPx, edge.depth, extra.start, extra.end));
+	});
+	parts.push(...wallParts);
 
 	for (const door of dungeon.doors || []) {
 		if (door.kind !== "entrance" && door.kind !== "backdoor") continue;
@@ -400,10 +416,90 @@ function piece (edge, a, b) {
 	return {x1: edge.at, y1: a, x2: edge.at, y2: b, out: edge.out, room: edge.room};
 }
 
-function facesNearbyRoom (x1, y1, x2, y2, out, rects, cell) {
-	const mx = (x1 + x2) / 2 + out[0] * cell * 1.15;
-	const my = (y1 + y2) / 2 + out[1] * cell * 1.15;
-	return rects.some(rect => mx > rect.x && mx < rect.x + rect.w && my > rect.y && my < rect.y + rect.h);
+function mergeHatchEdges (edges) {
+	const groups = [];
+	for (const edge of edges) {
+		const horizontal = Math.abs(edge.y1 - edge.y2) < 0.5;
+		const at = horizontal ? (edge.y1 + edge.y2) / 2 : (edge.x1 + edge.x2) / 2;
+		const a = horizontal ? Math.min(edge.x1, edge.x2) : Math.min(edge.y1, edge.y2);
+		const b = horizontal ? Math.max(edge.x1, edge.x2) : Math.max(edge.y1, edge.y2);
+		const hit = [];
+		for (let i = 0; i < groups.length; i++) {
+			const group = groups[i];
+			if (group.horizontal !== horizontal) continue;
+			if (group.out[0] !== edge.out[0] || group.out[1] !== edge.out[1]) continue;
+			if (Math.abs(group.at - at) > 0.6) continue;
+			if (b < group.a - 1.5 || a > group.b + 1.5) continue;
+			hit.push(i);
+		}
+		if (!hit.length) {
+			groups.push({horizontal, at, a, b, out: edge.out});
+			continue;
+		}
+		const keep = groups[hit[0]];
+		keep.a = Math.min(keep.a, a);
+		keep.b = Math.max(keep.b, b);
+		for (let i = hit.length - 1; i >= 1; i--) {
+			const other = groups[hit[i]];
+			keep.a = Math.min(keep.a, other.a);
+			keep.b = Math.max(keep.b, other.b);
+			groups.splice(hit[i], 1);
+		}
+	}
+	return groups.map(group => group.horizontal
+		? {x1: group.a, y1: group.at, x2: group.b, y2: group.at, out: group.out}
+		: {x1: group.at, y1: group.a, x2: group.at, y2: group.b, out: group.out});
+}
+
+function cornerExtensions (edges, rects) {
+	const extras = edges.map(() => ({start: 0, end: 0}));
+	for (let i = 0; i < edges.length; i++) {
+		for (let j = i + 1; j < edges.length; j++) {
+			const a = edges[i];
+			const b = edges[j];
+			if (Math.abs(a.out[0] * b.out[0] + a.out[1] * b.out[1]) > 0.2) continue;
+			const endsA = [[a.x1, a.y1, "start", a.x2, a.y2], [a.x2, a.y2, "end", a.x1, a.y1]];
+			const endsB = [[b.x1, b.y1, "start", b.x2, b.y2], [b.x2, b.y2, "end", b.x1, b.y1]];
+			for (const pa of endsA) {
+				for (const pb of endsB) {
+					if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) > 1.5) continue;
+					const awayA = (pa[3] - pa[0]) * b.out[0] + (pa[4] - pa[1]) * b.out[1];
+					const awayB = (pb[3] - pb[0]) * a.out[0] + (pb[4] - pb[1]) * a.out[1];
+					if (awayA >= -0.5 || awayB >= -0.5) continue;
+					const depth = Math.min(a.depth, b.depth);
+					if (depth < 6) continue;
+					const cx = pa[0] + (a.out[0] + b.out[0]) * depth * 0.5;
+					const cy = pa[1] + (a.out[1] + b.out[1]) * depth * 0.5;
+					if (rects.some(rect => cx > rect.x && cx < rect.x + rect.w && cy > rect.y && cy < rect.y + rect.h)) continue;
+					extras[i][pa[2]] = Math.max(extras[i][pa[2]], depth);
+					extras[j][pb[2]] = Math.max(extras[j][pb[2]], depth);
+				}
+			}
+		}
+	}
+	return extras;
+}
+
+function hatchDepth (x1, y1, x2, y2, out, rects) {
+	const len = Math.hypot(x2 - x1, y2 - y1);
+	let nearest = 40;
+	const steps = Math.max(1, Math.ceil(len / 10));
+	const start = len < 20 ? 0.5 : 0.2;
+	const end = len < 20 ? 0.5 : 0.8;
+	for (let i = 0; i <= steps; i++) {
+		const t = start + (end - start) * (i / steps);
+		const x = x1 + (x2 - x1) * t;
+		const y = y1 + (y2 - y1) * t;
+		for (let dist = 3; dist < nearest; dist++) {
+			const px = x + out[0] * dist;
+			const py = y + out[1] * dist;
+			if (rects.some(rect => px > rect.x && px < rect.x + rect.w && py > rect.y && py < rect.y + rect.h)) {
+				nearest = dist;
+				break;
+			}
+		}
+	}
+	return Math.min(12, (nearest - 8) / 2);
 }
 
 function edgeIsOutside (room, edge, rooms) {
@@ -446,29 +542,30 @@ function gridLines (room, gx, gy, attr) {
 	return parts.join("");
 }
 
-function hatchBand (x1, y1, x2, y2, out, id, attr, rng, drawn, roomRects) {
-	const depth = 12;
+function hatchBand (x1, y1, x2, y2, out, id, attr, rng, drawn, roomRects, depth, extendStart = 0, extendEnd = 0) {
 	const dx = x2 - x1;
 	const dy = y2 - y1;
 	const len = Math.hypot(dx, dy);
 	if (len < 2) return "";
 	const ux = dx / len;
 	const uy = dy / len;
+	const uMin = -extendStart;
+	const uMax = len + extendEnd;
 	const corner = (u, v) => [x1 + ux * u + out[0] * v, y1 + uy * u + out[1] * v];
-	const quad = [corner(0, 0), corner(len, 0), corner(len, depth), corner(0, depth)];
+	const quad = [corner(uMin, 0), corner(uMax, 0), corner(uMax, depth), corner(uMin, depth)];
 	const points = quad.map(pt => `${n(pt[0])},${n(pt[1])}`).join(" ");
 	const stripes = [`<polygon points="${points}" ${attr("fiveetools-dungeon__hatch", `fill="#d9d6d1"`)}/>`];
 	let tilt = rng() < 0.5 ? 30 : 45;
 	if (rng() < 0.5) tilt = -tilt;
-	let u = 0;
+	let u = uMin;
 	let guard = 0;
-	while (u < len && guard++ < 80) {
+	while (u < uMax && guard++ < 80) {
 		const rad = tilt * Math.PI / 180;
 		const slant = Math.sin(rad);
 		let restart = false;
 		for (let i = 0; i < 3; i++) {
 			const u0 = u + i * 2.6;
-			const clipped = clipUV(u0, 0.8, u0 + slant * (depth - 1.2), depth - 0.6, len, depth);
+			const clipped = clipUV(u0, 0.8, u0 + slant * (depth - 1.2), depth - 0.6, uMin, uMax, depth);
 			if (!clipped) { restart = true; break; }
 			let seg = {
 				x1: corner(clipped.u1, clipped.v1)[0],
@@ -478,7 +575,8 @@ function hatchBand (x1, y1, x2, y2, out, id, attr, rng, drawn, roomRects) {
 			};
 			seg = clipOutsideRooms(seg, roomRects);
 			if (!seg || segLen(seg) < 2.4) { restart = true; break; }
-			const cut = clipAgainstDrawn(seg, drawn);
+			const inCorner = (clipped.u1 + clipped.u2) / 2 < 0 || (clipped.u1 + clipped.u2) / 2 > len;
+			const cut = inCorner ? {seg, crossed: false} : clipAgainstDrawn(seg, drawn);
 			if (!cut || segLen(cut.seg) < 2.4) { restart = true; break; }
 			const gray = i === 1;
 			const cls = gray
@@ -486,7 +584,7 @@ function hatchBand (x1, y1, x2, y2, out, id, attr, rng, drawn, roomRects) {
 				: "fiveetools-dungeon__hatch-line";
 			const stroke = gray ? "#3a3a3a" : "#1c1915";
 			stripes.push(line(cut.seg.x1, cut.seg.y1, cut.seg.x2, cut.seg.y2, attr(cls, `fill="none" stroke="${stroke}" stroke-width="1.15"`)));
-			drawn.push(cut.seg);
+			if (!inCorner) drawn.push(cut.seg);
 			if (cut.crossed) { restart = true; break; }
 		}
 		u += restart ? 3.4 : 8.2 + Math.abs(slant) * 3.5;
@@ -503,7 +601,7 @@ function turnTilt (tilt, step, sign) {
 	return next;
 }
 
-function clipUV (u1, v1, u2, v2, len, depth) {
+function clipUV (u1, v1, u2, v2, uMin, uMax, depth) {
 	let t0 = 0;
 	let t1 = 1;
 	const du = u2 - u1;
@@ -520,8 +618,8 @@ function clipUV (u1, v1, u2, v2, len, depth) {
 		}
 		return true;
 	};
-	if (!clip(-du, u1)) return null;
-	if (!clip(du, len - u1)) return null;
+	if (!clip(-du, u1 - uMin)) return null;
+	if (!clip(du, uMax - u1)) return null;
 	if (!clip(-dv, v1)) return null;
 	if (!clip(dv, depth - v1)) return null;
 	if (t1 - t0 < 0.12) return null;

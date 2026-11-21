@@ -575,10 +575,12 @@ function take (slot, rng, tags, scores, linkBonus) {
 }
 
 function composeNotes (rng, tags, rooms, scores, linkBonus) {
-	const pool = (rooms || []).filter(room => room.id !== 0);
-	const source = (pool.length ? pool : rooms || []).slice(0, 5);
+	const source = (rooms || [])
+		.filter(room => room.w > 1 && room.h > 1)
+		.sort((a, b) => (b.w * b.h) - (a.w * a.h) || (a.n || 0) - (b.n || 0))
+		.slice(0, 5);
 	const used = new Set();
-	return source.map(room => {
+	const notes = source.map(room => {
 		const labels = LINES.filter(line => line.slot === "label" && !used.has(line.id));
 		const label = pickWeighted(labels, rng, scores, linkBonus, tags);
 		used.add(label.id);
@@ -591,6 +593,8 @@ function composeNotes (rng, tags, rooms, scores, linkBonus) {
 			text: `${label.text}. ${noteLine.text}`,
 		};
 	});
+	notes.sort((a, b) => (a.n || 0) - (b.n || 0));
+	return notes;
 }
 
 export function composeDungeonText (rng, tags, rooms) {
