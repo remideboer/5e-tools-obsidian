@@ -1,164 +1,70 @@
+import {composeDungeonText} from "./dungeon-text.js";
+
 const TARGET = {small: 8, medium: 14, large: 22};
 
 const TAG_GROUPS = {
 	size: ["small", "medium", "large"],
-	water: ["dry", "wet", "flooded"],
 	order: ["ordered", "winding"],
-	site: ["temple", "tomb", "dwelling"],
+	site: ["temple", "tomb", "dwelling", "mine", "prison", "vault"],
 };
-const TAG_EXTRAS = ["backdoor", "round", "treasure", "dangerous"];
+const WATER_KINDS = ["shallow", "deep", "murky", "ichor"];
+const TAG_EXTRAS = ["backdoor", "round", "treasure", "dangerous", "secret"];
+const WATER_ALIAS = {wet: "shallow", flooded: "deep"};
 
 export const DUNGEON_TAGS = [
 	{id: "small", label: "small", group: "size", hint: "About eight rooms."},
 	{id: "medium", label: "medium", group: "size", hint: "About fourteen rooms."},
 	{id: "large", label: "large", group: "size", hint: "About twenty-two rooms."},
-	{id: "dry", label: "dry", group: "water", hint: "A dry, barren setting."},
-	{id: "wet", label: "wet", group: "water", hint: "Marsh, rain, or standing water."},
-	{id: "flooded", label: "flooded", group: "water", hint: "The place sits under the waterline."},
+	{id: "dry", label: "dry", group: "water", hint: "No standing water. Clears shallow, deep, murky, and ichor."},
+	{id: "shallow", label: "shallow", group: "water", hint: "A light pool in a room or two. Stays on with the other water tags."},
+	{id: "deep", label: "deep", group: "water", hint: "Far rooms and the corridor between them are flooded. Stays on with the other water tags."},
+	{id: "murky", label: "murky", group: "water", hint: "A green-grey flood. Stays on with the other water tags."},
+	{id: "ichor", label: "ichor", group: "water", hint: "One pool of another fluid. Stays on with the other water tags."},
 	{id: "ordered", label: "ordered", group: "order", hint: "Fewer side passages."},
 	{id: "winding", label: "winding", group: "order", hint: "More corridors."},
 	{id: "temple", label: "temple", group: "site", hint: "A shrine or monastery."},
 	{id: "tomb", label: "tomb", group: "site", hint: "A burial place."},
 	{id: "dwelling", label: "dwelling", group: "site", hint: "Someone once lived here."},
+	{id: "mine", label: "mine", group: "site", hint: "A working under the hill. The story leans toward ore, tools, and a vein."},
+	{id: "prison", label: "prison", group: "site", hint: "A gaol. The story leans toward cells, bolts, and keepers."},
+	{id: "vault", label: "vault", group: "site", hint: "A locked store. The story leans toward chests, records, and a hoard."},
 	{id: "backdoor", label: "backdoor", hint: "A second way in."},
 	{id: "round", label: "round", hint: "One room is round."},
 	{id: "treasure", label: "treasure", hint: "A note mentions a hoard."},
 	{id: "dangerous", label: "dangerous", hint: "The current holders are monsters."},
+	{id: "secret", label: "secret", hint: "A dotted passage between nearby rooms."},
 ];
-
-const PLACES = {
-	temple: ["monastery", "shrine", "sanctum", "cloister"],
-	tomb: ["tomb", "barrow", "ossuary", "crypt"],
-	dwelling: ["manor", "lodge", "hall", "warren"],
-	any: ["vault", "hold", "keep", "cellar"],
-};
-const TITLE_ADJ = ["Shattered", "Sunken", "Silent", "Gilded", "Hollow", "Red", "Black", "Lost", "Broken", "Pale"];
-const TITLE_NAME = ["Dread Gate", "Ash Hand", "Iron Thorn", "Quiet Bell", "Wolf Stair", "Salt Crown", "Night Well", "Cinder Arch", "Grave Lantern", "Low Star"];
-const WHERE = {
-	dry: ["deep in the desert", "on a salt flat", "among dead dunes"],
-	wet: ["in a drowning marsh", "beside a black lake", "under constant rain"],
-	flooded: ["below the waterline", "in a sunken fold of the land", "where the river took the valley"],
-	any: ["in a forgotten valley", "beyond the old road", "under a barren hill"],
-};
-const PAST_ROLES = {
-	temple: [
-		"a house of prayer for the valley",
-		"a school for novices",
-		"a stop for pilgrims",
-		"a reliquary kept by sworn wardens",
-	],
-	tomb: [
-		"the burial place of a noble line",
-		"a sealed mausoleum",
-		"an ossuary for a forgotten war",
-		"the resting place of a local saint",
-	],
-	dwelling: [
-		"the seat of a noble family",
-		"a hunting lodge for the court",
-		"a garrison for the road watch",
-		"an inn on the old highway",
-	],
-	any: [
-		"a royal storehouse",
-		"a prison for quiet prisoners",
-		"an archive of tax rolls",
-		"a waystation for couriers",
-	],
-};
-const EVENTS = {
-	any: [
-		"Years of neglect left the roof open and the doors unbarred.",
-		"The watch was withdrawn, and nobody was sent to replace it.",
-		"The last keeper died, and the place was simply abandoned.",
-		"The road moved, and the halls were left off every map.",
-		"Raiders broke the gate, and the survivors never came back.",
-		"A fire in the stores drove everyone out, and no one rebuilt.",
-	],
-	wet: [
-		"The springs rose and were never drained again.",
-		"A flood broke the lower doors, and the keepers walked away.",
-		"Neglect of the dykes let the water in, and no one bailed it out.",
-	],
-	flooded: [
-		"The river took the valley, and the household did not return.",
-		"The lower stairs went under and were left that way.",
-	],
-	dry: [
-		"The wells failed, and the household left rather than haul water.",
-		"Drought emptied the cisterns, and the watch was never restored.",
-	],
-};
-const CURRENT_USES = {
-	any: [
-		"a camp for squatters who bar the inner doors at night",
-		"a meeting place for a cult that will not give it up",
-		"a bolt-hole for an exiled captain and a hungry crew",
-		"a shelter used by whoever is passing and no one else",
-	],
-	dangerous: [
-		"a den for a nest of ogres",
-		"a hunting ground for beasts that do not leave",
-		"a lair, the old halls used as a killing floor",
-	],
-	treasure: [
-		"a cache where thieves hide what they cannot spend",
-		"a hoard, the old chests put back to work",
-	],
-};
-const NOTES = {
-	temple: [
-		"A cracked altar still holds a cold offering.",
-		"Faded icons watch from a sealed niche.",
-		"Prayer beads are scattered across the step.",
-	],
-	tomb: [
-		"A stone coffin has been pried open from the side.",
-		"Bone dust coats a shelf of funeral jars.",
-		"A carved name has been scratched out.",
-	],
-	wet: [
-		"Black water covers the floor to the ankle.",
-		"Moss hides a drain that still gurgles.",
-		"The walls sweat, and the air tastes of iron.",
-	],
-	treasure: [
-		"A locked chest sits under a fallen beam.",
-		"Coins glitter around a broken pedestal.",
-		"A strongbox is chained to the flagstones.",
-	],
-	dangerous: [
-		"Claw marks score the stone around a dark stain.",
-		"A warning is scratched low on the wall.",
-		"Something has been dragged toward the dark.",
-	],
-	plain: [
-		"Empty shelves line one wall.",
-		"A cold draft rises from a crack in the floor.",
-		"Soot stains the ceiling above a dead hearth.",
-		"A bench is worn smooth in the middle.",
-		"Old sacks have split and gone to dust.",
-	],
-};
 
 const OPP = {n: "s", e: "w", s: "n", w: "e"};
 const LEFT = {n: "w", e: "n", s: "e", w: "s"};
 const RIGHT = {n: "e", e: "s", s: "w", w: "n"};
 
 export function normalizeDungeonTags (tags) {
-	const list = (Array.isArray(tags) ? tags : []).map(tag => String(tag || "")).filter(Boolean);
+	const list = (Array.isArray(tags) ? tags : []).map(tag => WATER_ALIAS[tag] || String(tag || "")).filter(Boolean);
 	const out = [];
-	for (const group of Object.values(TAG_GROUPS)) {
-		const hits = list.filter(id => group.includes(id));
+	const sizeHits = list.filter(id => TAG_GROUPS.size.includes(id));
+	out.push(sizeHits.length ? sizeHits[sizeHits.length - 1] : "medium");
+	const kinds = WATER_KINDS.filter(id => list.includes(id));
+	if (kinds.length) out.push(...kinds);
+	else if (list.includes("dry")) out.push("dry");
+	for (const name of ["order", "site"]) {
+		const hits = list.filter(id => TAG_GROUPS[name].includes(id));
 		if (hits.length) out.push(hits[hits.length - 1]);
 	}
-	if (!out.some(id => TAG_GROUPS.size.includes(id))) out.unshift("medium");
 	for (const id of TAG_EXTRAS) if (list.includes(id)) out.push(id);
 	return out;
 }
 
 export function toggleDungeonTag (tags, id) {
 	const cur = normalizeDungeonTags(tags);
+	if (id === "dry") {
+		if (cur.includes("dry")) return normalizeDungeonTags(cur.filter(tag => tag !== "dry"));
+		return normalizeDungeonTags(cur.filter(tag => !WATER_KINDS.includes(tag)).concat("dry"));
+	}
+	if (WATER_KINDS.includes(id)) {
+		const base = cur.filter(tag => tag !== "dry" && tag !== id);
+		return normalizeDungeonTags(cur.includes(id) ? base : base.concat(id));
+	}
 	const group = Object.entries(TAG_GROUPS).find(([, list]) => list.includes(id));
 	if (!group) {
 		const next = cur.includes(id) ? cur.filter(tag => tag !== id) : cur.concat(id);
@@ -175,7 +81,13 @@ export function toggleDungeonTag (tags, id) {
 
 export function randomDungeonTags () {
 	const tags = [pick(TAG_GROUPS.size, Math.random)];
-	if (Math.random() < 0.75) tags.push(pick(TAG_GROUPS.water, Math.random));
+	if (Math.random() < 0.75) {
+		if (Math.random() < 0.22) tags.push("dry");
+		else {
+			const kinds = WATER_KINDS.filter(() => Math.random() < 0.45);
+			tags.push(...(kinds.length ? kinds : [pick(WATER_KINDS, Math.random)]));
+		}
+	}
 	if (Math.random() < 0.75) tags.push(pick(TAG_GROUPS.order, Math.random));
 	if (Math.random() < 0.85) tags.push(pick(TAG_GROUPS.site, Math.random));
 	for (const id of TAG_EXTRAS) if (Math.random() < 0.35) tags.push(id);
@@ -238,8 +150,10 @@ export function generateDungeon (seed, options = "medium") {
 	}
 	const numbered = numberRooms(rooms, doors);
 	if (tags.includes("round")) markRound(numbered);
-	const prose = proseFor(textRng, tags);
-	const notes = roomNotes(textRng, tags, numbered);
+	const prose = composeDungeonText(textRng, tags, numbered);
+	const secrets = tags.includes("secret") ? secretPassages(textRng, rooms, doors) : [];
+	const water = waterSpaces(textRng, tags, rooms, doors);
+	const symbols = mapSymbols(textRng, tags, rooms, doors, stairs, secrets);
 
 	return {
 		seed: key,
@@ -247,6 +161,10 @@ export function generateDungeon (seed, options = "medium") {
 		title: prose.title,
 		story: prose.story,
 		built: prose.built,
+		notes: prose.notes,
+		secrets,
+		water,
+		symbols,
 		rooms: rooms.map(room => ({
 			id: room.id,
 			x: room.x,
@@ -258,7 +176,6 @@ export function generateDungeon (seed, options = "medium") {
 		})),
 		doors,
 		stairs,
-		notes,
 	};
 }
 
@@ -648,46 +565,133 @@ function markRound (numbered) {
 	if (list[0]) list[0].shape = "round";
 }
 
-function proseFor (rng, tags) {
-	const site = tags.find(tag => TAG_GROUPS.site.includes(tag));
-	const water = tags.find(tag => TAG_GROUPS.water.includes(tag));
-	const place = pick(PLACES[site] || PLACES.any, rng);
-	const where = pick(WHERE[water] || WHERE.any, rng);
-	const past = pick(PAST_ROLES[site] || PAST_ROLES.any, rng);
-	const event = pick([...(EVENTS[water] || []), ...EVENTS.any], rng);
-	const currentPool = tags.includes("dangerous")
-		? CURRENT_USES.dangerous
-		: tags.includes("treasure")
-			? [...CURRENT_USES.treasure, ...CURRENT_USES.any]
-			: CURRENT_USES.any;
-	const current = pick(currentPool, rng);
-	const titlePlace = place.charAt(0).toUpperCase() + place.slice(1);
+function secretPassages (rng, rooms, doors) {
+	const proper = rooms.filter(room => room.w > 1 && room.h > 1);
+	const linked = new Set();
+	for (const door of doors) {
+		if (door.a == null || door.b == null) continue;
+		linked.add(`${door.a}:${door.b}`);
+		linked.add(`${door.b}:${door.a}`);
+	}
+	const candidates = [];
+	for (let i = 0; i < proper.length; i++) {
+		for (let j = i + 1; j < proper.length; j++) {
+			const a = proper[i];
+			const b = proper[j];
+			if (linked.has(`${a.id}:${b.id}`)) continue;
+			const dist = Math.hypot((a.x + a.w / 2) - (b.x + b.w / 2), (a.y + a.h / 2) - (b.y + b.h / 2));
+			if (dist > 14) continue;
+			candidates.push({a: a.id, b: b.id, dist});
+		}
+	}
+	candidates.sort((a, b) => a.dist - b.dist);
+	const count = candidates.length ? 1 + (rng() < 0.4 && candidates.length > 1 ? 1 : 0) : 0;
+	return candidates.slice(0, count).map(pair => ({a: pair.a, b: pair.b}));
+}
+
+function waterSpaces (rng, tags, rooms, doors) {
+	const kinds = ["deep", "murky", "shallow", "ichor"].filter(id => tags.includes(id));
+	if (!kinds.length) return [];
+	const proper = rooms.filter(room => room.w > 1 && room.h > 1 && room.id !== 0);
+	const dist = distances(rooms, doors);
+	const byFar = proper.slice().sort((a, b) => dist[b.id] - dist[a.id] || a.id - b.id);
+	if (!byFar.length) return [];
+	const used = new Set();
+	const spaces = [];
+	const takeRooms = (count) => {
+		const picked = [];
+		for (const room of byFar) {
+			if (picked.length >= count) break;
+			if (used.has(room.id)) continue;
+			used.add(room.id);
+			picked.push(room);
+		}
+		return picked;
+	};
+	for (const kind of kinds) {
+		if (kind === "shallow" || kind === "ichor") {
+			const roomLeft = byFar.length - used.size;
+			const count = kind === "ichor" ? 1 : 1 + (rng() < 0.5 && roomLeft > 1 ? 1 : 0);
+			for (const room of takeRooms(count)) spaces.push({roomId: room.id, kind, fill: "pool"});
+			continue;
+		}
+		const chosen = takeRooms(Math.min(3, byFar.length));
+		const ids = new Set(chosen.map(room => room.id));
+		for (const room of chosen) spaces.push({roomId: room.id, kind, fill: "room"});
+		for (const door of doors) {
+			if (door.a == null || door.b == null) continue;
+			const a = rooms[door.a];
+			const b = rooms[door.b];
+			if (!a || !b) continue;
+			const corridor = (a.w === 1 || a.h === 1) ? a : (b.w === 1 || b.h === 1) ? b : null;
+			const other = corridor === a ? b : corridor === b ? a : null;
+			if (!corridor || !other || !ids.has(other.id) || used.has(corridor.id)) continue;
+			used.add(corridor.id);
+			spaces.push({roomId: corridor.id, kind, fill: "room"});
+		}
+	}
+	return spaces;
+}
+
+function mapSymbols (rng, tags, rooms, doors, stairs, secrets) {
+	const symbols = [];
+	const used = new Set();
+	const proper = rooms.filter(room => room.w > 1 && room.h > 1);
+	const stairsRoom = rooms[stairs];
+	if (stairsRoom) {
+		symbols.push({file: "Stairs1x1_01.png", roomId: stairsRoom.id, u: 0.5, v: 0.32});
+		used.add(stairsRoom.id);
+	}
+	const entrance = (doors || []).find(door => door.kind === "entrance");
+	if (entrance) symbols.push(symbolAtDoor(entrance, "Door1x1.png"));
+	const take = (file) => {
+		const room = proper.find(item => item.id !== 0 && !used.has(item.id)) || proper.find(item => !used.has(item.id));
+		if (!room) return;
+		used.add(room.id);
+		symbols.push({
+			file,
+			roomId: room.id,
+			u: 0.32 + rng() * 0.36,
+			v: 0.32 + rng() * 0.36,
+		});
+	};
+	if (tags.includes("temple")) take(rng() < 0.5 ? "Altar1x1.png" : "Statue1x1.png");
+	if (tags.includes("tomb")) take(rng() < 0.5 ? "CoffinClosed1x1.png" : "Grave1x1.png");
+	if (tags.includes("dwelling")) take(rng() < 0.34 ? "Bed1x1.png" : rng() < 0.5 ? "Fireplace1x1.png" : "TableSquare1x1.png");
+	if (tags.includes("treasure")) take("Chest1x1.png");
+	if (tags.includes("dangerous")) take(rng() < 0.5 ? "Trap1x1.png" : "PitSquare1x1.png");
+	if (tags.some(tag => tag === "shallow" || tag === "deep" || tag === "murky" || tag === "ichor")) {
+		take(rng() < 0.5 ? "Fountain1x1.png" : "WellCircle1x1.png");
+	}
+	for (const secret of secrets) {
+		const from = rooms[secret.a];
+		const to = rooms[secret.b];
+		if (!from || !to) continue;
+		symbols.push({file: "DoorSecret1x1.png", ...wallToward(from, to), a: secret.a, b: secret.b});
+	}
+	return symbols;
+}
+
+function symbolAtDoor (door, file) {
 	return {
-		title: `${pick(TITLE_ADJ, rng)} ${titlePlace} of ${pick(TITLE_NAME, rng)}`,
-		story: `The ${place}, ${where}, was once ${past}. ${event} It is now ${current}.`,
-		built: place !== "barrow" && place !== "warren",
+		file,
+		atX: door.x + (door.axis === "h" ? door.len / 2 : 0),
+		atY: door.y + (door.axis === "v" ? door.len / 2 : 0),
 	};
 }
 
-function roomNotes (rng, tags, numbered) {
-	const pool = numbered.filter(room => room.id !== 0);
-	const source = (pool.length ? pool : numbered).slice(0, 5);
-	return source.map((room, index) => ({
-		roomId: room.id,
-		n: room.n,
-		text: noteText(rng, tags, index),
-	}));
-}
-
-function noteText (rng, tags, index) {
-	const pools = [];
-	if (tags.includes("temple")) pools.push(NOTES.temple);
-	if (tags.includes("tomb")) pools.push(NOTES.tomb);
-	if (tags.includes("wet") || tags.includes("flooded")) pools.push(NOTES.wet);
-	if (tags.includes("treasure")) pools.push(NOTES.treasure);
-	if (tags.includes("dangerous")) pools.push(NOTES.dangerous);
-	pools.push(NOTES.plain);
-	return pick(pools[index % pools.length], rng);
+function wallToward (room, other) {
+	const cx = room.x + room.w / 2;
+	const cy = room.y + room.h / 2;
+	const dx = (other.x + other.w / 2) - cx;
+	const dy = (other.y + other.h / 2) - cy;
+	let t = Infinity;
+	if (dx > 0) t = Math.min(t, (room.x + room.w - cx) / dx);
+	else if (dx < 0) t = Math.min(t, (room.x - cx) / dx);
+	if (dy > 0) t = Math.min(t, (room.y + room.h - cy) / dy);
+	else if (dy < 0) t = Math.min(t, (room.y - cy) / dy);
+	if (!Number.isFinite(t)) t = 1;
+	return {atX: cx + dx * t, atY: cy + dy * t};
 }
 
 function pick (list, rng) {

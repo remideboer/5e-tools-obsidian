@@ -3270,8 +3270,24 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 }
 
 .fiveetools-dungeon__page {
+	position: relative;
 	flex: 1 1 auto;
 	min-height: 0;
+}
+
+.fiveetools-dungeon__pop {
+	position: absolute;
+	z-index: 5;
+	max-width: 16em;
+	padding: 4px 8px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 4px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: 12px;
+	line-height: 1.35;
+	pointer-events: none;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 .fiveetools-dungeon__svg {
@@ -3279,6 +3295,20 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 	height: auto;
 	max-width: 100%;
 	display: block;
+}
+
+.fiveetools-dungeon__secret {
+	fill: none;
+	stroke: #1c1915;
+	stroke-width: 1.4;
+	stroke-dasharray: 4 3;
+}
+
+.fiveetools-dungeon__symbols {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 8px;
 }
 
 .fiveetools-dungeon__tags {

@@ -1,4 +1,5 @@
 import {Notice, TFile, normalizePath} from "obsidian";
+import {pluginVaultPath} from "./plugin-dir.js";
 import {
 	DUNGEON_TAGS,
 	dungeonTagKey,
@@ -7,6 +8,13 @@ import {
 	randomDungeonTags,
 	toggleDungeonTag,
 } from "./dungeon-generate.js";
+
+const WATER_COLOR = {
+	shallow: "#8eb8d4",
+	deep: "#2f5f8a",
+	murky: "#6e7d62",
+	ichor: "#b6c44a",
+};
 
 const NOTE_MODES = [
 	["default", "Default"],
@@ -25,6 +33,7 @@ export function renderDungeonTool (listEl, readerEl, {plugin, session = {}, onSe
 		seed: String(session.seed || "").trim() || newSeed(),
 		tags: normalizeDungeonTags(Array.isArray(session.tags) ? session.tags : ["medium"]),
 		notes: knownNotes(session.notes) ? session.notes : "default",
+		symbols: session.symbols !== false,
 		dungeon: null,
 	};
 	state.dungeon = sameDungeon(session.dungeon, state)
@@ -35,6 +44,7 @@ export function renderDungeonTool (listEl, readerEl, {plugin, session = {}, onSe
 		seed: state.seed,
 		tags: state.tags.slice(),
 		notes: state.notes,
+		symbols: state.symbols,
 		dungeon: state.dungeon,
 	});
 
@@ -80,6 +90,17 @@ export function renderDungeonTool (listEl, readerEl, {plugin, session = {}, onSe
 		paintPage();
 	});
 
+	const symbolRow = listEl.createEl("label", {cls: "fiveetools-dungeon__symbols"});
+	const symbolBox = symbolRow.createEl("input", {attr: {type: "checkbox"}});
+	symbolBox.checked = state.symbols;
+	symbolRow.createEl("span", {text: "Symbols"});
+	symbolBox.addEventListener("change", () => {
+		state.symbols = !!symbolBox.checked;
+		emit();
+		paintPage();
+	});
+
+	listEl.createEl("p", {cls: "fiveetools-view__meta", text: "Symbols by Mark Gosbell, CC0."});
 	listEl.createEl("div", {cls: "fiveetools-view__meta", text: "Tags"});
 	const cloud = listEl.createDiv({cls: "fiveetools-dungeon__tags"});
 	for (const tag of DUNGEON_TAGS) {
@@ -142,11 +163,28 @@ export function renderDungeonTool (listEl, readerEl, {plugin, session = {}, onSe
 		readerEl.empty();
 		readerEl.addClass("fiveetools-dungeon-reader");
 		const page = readerEl.createDiv({cls: "fiveetools-dungeon__page"});
-		page.innerHTML = dungeonSvg(state.dungeon, {notes: state.notes});
+		page.innerHTML = dungeonSvg(state.dungeon, {
+			notes: state.notes,
+			symbols: state.symbols,
+			symbolUrls: symbolUrls(plugin, state.dungeon),
+		});
+		const pop = page.createDiv({cls: "fiveetools-dungeon__pop"});
+		pop.hide();
+		for (const el of page.querySelectorAll("[data-explain]")) {
+			el.addEventListener("mouseenter", () => {
+				pop.setText(el.getAttribute("data-explain") || "");
+				const box = el.getBoundingClientRect();
+				const host = page.getBoundingClientRect();
+				pop.style.left = `${Math.max(0, box.left - host.left)}px`;
+				pop.style.top = `${Math.max(0, box.top - host.top - 28)}px`;
+				pop.show();
+			});
+			el.addEventListener("mouseleave", () => pop.hide());
+		}
 	}
 }
 
-export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {}) {
+export function dungeonSvg (dungeon, {notes = "default", symbols = false, symbolUrls = {}, standalone = false} = {}) {
 	const rooms = dungeon?.rooms || [];
 	if (!rooms.length) {
 		return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"></svg>`;
@@ -209,10 +247,12 @@ export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {
 			const clip = `room-${room.id}`;
 			parts.push(`<clipPath id="${clip}"><ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}"/></clipPath>`);
 			parts.push(`<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}" ${attr("fiveetools-dungeon__floor", `fill="#efe6d6"`)}/>`);
+			parts.push(waterShape(room, dungeon.water, gx, gy, cell, attr, true));
 			parts.push(`<g clip-path="url(#${clip})">${gridLines(room, gx, gy, attr)}</g>`);
 			parts.push(`<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}" ${attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)}/>`);
 		} else {
 			parts.push(`<rect x="${gx(room.x)}" y="${gy(room.y)}" width="${room.w * cell}" height="${room.h * cell}" ${attr("fiveetools-dungeon__floor", `fill="#efe6d6"`)}/>`);
+			parts.push(waterShape(room, dungeon.water, gx, gy, cell, attr, false));
 			parts.push(gridLines(room, gx, gy, attr));
 		}
 	}
@@ -221,13 +261,11 @@ export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {
 		if (room.shape === "round") continue;
 		for (const edge of roomEdges(room, dungeon.doors || [])) {
 			const outside = edgeIsOutside(room, edge, rooms);
-			if (!outside) {
-				parts.push(line(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
-				continue;
-			}
 			const edgeLen = Math.hypot(gx(edge.x2) - gx(edge.x1), gy(edge.y2) - gy(edge.y1));
-			if (dungeon.built && edgeLen >= cell * 1.25 && !facesNearbyRoom(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, roomPx, cell)) {
-				parts.push(hatchBand(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, `dh-${hatchId++}`, attr, rng, hatchDrawn, roomPx));
+			if (!outside || dungeon.built) {
+				if (dungeon.built && outside && edgeLen >= cell * 1.25 && !facesNearbyRoom(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, roomPx, cell)) {
+					parts.push(hatchBand(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, `dh-${hatchId++}`, attr, rng, hatchDrawn, roomPx));
+				}
 				parts.push(line(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
 				continue;
 			}
@@ -248,6 +286,13 @@ export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {
 		parts.push(line(x, y, x + dir[0] * cell * 0.7, y + dir[1] * cell * 0.7, attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
 	}
 
+	for (const secret of dungeon.secrets || []) {
+		const a = rooms.find(room => room.id === secret.a);
+		const b = rooms.find(room => room.id === secret.b);
+		if (!a || !b) continue;
+		parts.push(`<line x1="${n(gx(a.x + a.w / 2))}" y1="${n(gy(a.y + a.h / 2))}" x2="${n(gx(b.x + b.w / 2))}" y2="${n(gy(b.y + b.h / 2))}" ${attr("fiveetools-dungeon__secret", `fill="none" stroke="#1c1915" stroke-width="1.4" stroke-dasharray="4 3"`)}/>`);
+	}
+
 	const stairRoom = rooms[dungeon.stairs];
 	if (stairRoom) {
 		const cx = gx(stairRoom.x + stairRoom.w / 2);
@@ -255,6 +300,35 @@ export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {
 		const half = Math.min(stairRoom.w, stairRoom.h) * cell * 0.22;
 		for (let i = -1; i <= 1; i++) {
 			parts.push(line(cx - half, cy + i * 5, cx + half, cy + i * 5, attr("fiveetools-dungeon__stairs", `fill="none" stroke="#6b6256" stroke-width="1.4"`)));
+		}
+	}
+
+	if (symbols) {
+		for (const mark of dungeon.symbols || []) {
+			const href = symbolUrls[mark.file];
+			if (!href) continue;
+			let x;
+			let y;
+			let size = cell * 0.72;
+			if (mark.atX != null && mark.atY != null) {
+				x = gx(mark.atX) - size / 2;
+				y = gy(mark.atY) - size / 2;
+			} else if (mark.a != null) {
+				const a = rooms.find(room => room.id === mark.a);
+				const b = rooms.find(room => room.id === mark.b);
+				if (!a || !b) continue;
+				x = (gx(a.x + a.w / 2) + gx(b.x + b.w / 2)) / 2 - size / 2;
+				y = (gy(a.y + a.h / 2) + gy(b.y + b.h / 2)) / 2 - size / 2;
+			} else {
+				const room = rooms.find(item => item.id === mark.roomId);
+				if (!room) continue;
+				size = Math.min(size, room.w * cell * 0.34, room.h * cell * 0.34);
+				const spot = symbolCorner(mark.file);
+				x = gx(room.x) + room.w * cell * spot.u - size / 2;
+				y = gy(room.y) + room.h * cell * spot.v - size / 2;
+			}
+			const explain = esc(symbolExplain(mark.file));
+			parts.push(`<g data-explain="${explain}"><title>${explain}</title><image href="${esc(href)}" x="${n(x)}" y="${n(y)}" width="${n(size)}" height="${n(size)}" pointer-events="none"/><rect x="${n(x)}" y="${n(y)}" width="${n(size)}" height="${n(size)}" fill="transparent"/></g>`);
 		}
 	}
 
@@ -344,6 +418,21 @@ function edgeIsOutside (room, edge, rooms) {
 
 function containsRoom (room, point) {
 	return point.x > room.x && point.x < room.x + room.w && point.y > room.y && point.y < room.y + room.h;
+}
+
+function waterShape (room, spaces, gx, gy, cell, attr, round) {
+	const space = (spaces || []).find(item => item.roomId === room.id);
+	const color = WATER_COLOR[space?.kind];
+	if (!color) return "";
+	if (space.fill === "pool" || round) {
+		const cx = gx(room.x + room.w / 2);
+		const cy = gy(room.y + room.h / 2);
+		const rx = room.w * cell * 0.28;
+		const ry = room.h * cell * 0.28;
+		return `<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}" fill="${color}" ${attr("fiveetools-dungeon__water", "")}/>`;
+	}
+	const inset = 3;
+	return `<rect x="${n(gx(room.x) + inset)}" y="${n(gy(room.y) + inset)}" width="${n(room.w * cell - inset * 2)}" height="${n(room.h * cell - inset * 2)}" fill="${color}" ${attr("fiveetools-dungeon__water", "")}/>`;
 }
 
 function gridLines (room, gx, gy, attr) {
@@ -688,7 +777,52 @@ function sameDungeon (dungeon, state) {
 		&& dungeonTagKey(dungeon.tags) === dungeonTagKey(state.tags)
 		&& dungeon.rooms?.length
 		&& dungeon.story
-		&& typeof dungeon.built === "boolean");
+		&& typeof dungeon.built === "boolean"
+		&& Array.isArray(dungeon.secrets)
+		&& Array.isArray(dungeon.water)
+		&& Array.isArray(dungeon.symbols)
+		&& dungeon.symbols.every(mark => !String(mark.file || "").startsWith("Door") || mark.atX != null));
+}
+
+function symbolCorner (file) {
+	if (String(file).startsWith("Stairs")) return {u: 0.2, v: 0.2};
+	return {u: 0.8, v: 0.2};
+}
+
+function symbolExplain (file) {
+	const text = {
+		"Stairs1x1_01.png": "Stairs to another level.",
+		"Door1x1.png": "A door.",
+		"DoorSecret1x1.png": "A secret door. The dotted line is the hidden way through.",
+		"Altar1x1.png": "An altar.",
+		"Statue1x1.png": "A statue.",
+		"CoffinClosed1x1.png": "A closed coffin.",
+		"Grave1x1.png": "A grave.",
+		"Bed1x1.png": "A bed.",
+		"Fireplace1x1.png": "A fireplace.",
+		"TableSquare1x1.png": "A table.",
+		"Chest1x1.png": "A chest.",
+		"Trap1x1.png": "A trap.",
+		"PitSquare1x1.png": "An open pit.",
+		"Fountain1x1.png": "A fountain.",
+		"WellCircle1x1.png": "A well.",
+	};
+	return text[file] || "A map symbol.";
+}
+
+function symbolUrls (plugin, dungeon) {
+	const urls = {};
+	for (const mark of dungeon?.symbols || []) {
+		if (!mark?.file || urls[mark.file]) continue;
+		try {
+			urls[mark.file] = plugin?.app?.vault?.adapter?.getResourcePath?.(
+				pluginVaultPath(plugin, "img", "classic_dungeon_map_symbols", mark.file),
+			) || "";
+		} catch (_) {
+			urls[mark.file] = "";
+		}
+	}
+	return urls;
 }
 
 function newSeed () {

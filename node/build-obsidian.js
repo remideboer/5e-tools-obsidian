@@ -98,9 +98,17 @@ fs.writeFileSync(path.join(outDir, "package.json"), `${JSON.stringify({
 copyBundledData();
 writeFilteredSearchIndex();
 writeLibraryMeta();
+copyDungeonSymbols();
 installToDevVaults();
 
 console.log(`Wrote ${outDir}`);
+
+function copyDungeonSymbols () {
+	const src = path.join(root, "obsidian", "img", "classic_dungeon_map_symbols");
+	if (!fs.existsSync(src)) return;
+	const dest = path.join(outDir, "img", "classic_dungeon_map_symbols");
+	fs.cpSync(src, dest, {recursive: true});
+}
 
 function copyBundledData () {
 	const dirs = ["data/class", "data/bestiary", "data/spells", "data/adventure", "data/book"];
@@ -477,7 +485,7 @@ function installToDevVaults () {
 		for (const name of ["main.js", "manifest.json", "styles.css"]) {
 			fs.copyFileSync(path.join(outDir, name), path.join(dest, name));
 		}
-		for (const dir of ["data", "search", "dice", "heic"]) {
+		for (const dir of ["data", "search", "dice", "heic", "img"]) {
 			const src = path.join(outDir, dir);
 			if (fs.existsSync(src)) fs.cpSync(src, path.join(dest, dir), {recursive: true});
 		}
