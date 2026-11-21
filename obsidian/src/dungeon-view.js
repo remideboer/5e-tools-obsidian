@@ -350,9 +350,15 @@ export function dungeonSvg (dungeon, {notes = "default", symbols = false, symbol
 	}
 
 	if (showNumbers) {
+		const labelByRoom = new Map((dungeon.notes || []).map(note => [note.roomId, note.label || ""]));
 		for (const room of rooms) {
 			if (!room.n) continue;
-			parts.push(`<text x="${n(gx(room.x + room.w / 2))}" y="${n(gy(room.y + room.h / 2) + 5)}" text-anchor="middle" ${attr("fiveetools-dungeon__number", `fill="#1c1915" font-size="15" font-family="Palatino, Georgia, serif" font-weight="700"`)}>${room.n}</text>`);
+			const cx = n(gx(room.x + room.w / 2));
+			const cy = gy(room.y + room.h / 2);
+			parts.push(`<text x="${cx}" y="${n(cy + 5)}" text-anchor="middle" ${attr("fiveetools-dungeon__number", `fill="#1c1915" font-size="15" font-family="Palatino, Georgia, serif" font-weight="700"`)}>${room.n}</text>`);
+			const label = labelByRoom.get(room.id);
+			if (!label) continue;
+			parts.push(`<text x="${cx}" y="${n(cy + 18)}" text-anchor="middle" ${attr("fiveetools-dungeon__roomlabel", `fill="#1c1915" font-size="9" font-family="Palatino, Georgia, serif"`)}>${esc(label)}</text>`);
 		}
 	}
 

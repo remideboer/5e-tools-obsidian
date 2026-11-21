@@ -21,6 +21,7 @@ import {renderRollTablesTool} from "./roll-tables/roll-tables-view.js";
 import {renderEncounterComposer} from "./encounter-view.js";
 import {renderDprTool} from "./dpr-view.js";
 import {renderEncounterSize} from "./encounter-size-view.js";
+import {renderDemographics} from "./demographics-view.js";
 import {renderRandomTool} from "./random-view.js";
 import {renderDungeonTool} from "./dungeon-view.js";
 import {renderSimTool, stopSimTimer} from "./sim-view.js";
@@ -500,7 +501,7 @@ export class FiveEToolsLibraryView extends ItemView {
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--encounter", !globalTerm && item?.tool === "encounter");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--dpr", !globalTerm && item?.tool === "dpr");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--sim", !globalTerm && item?.tool === "sim");
-		this.listColEl?.classList.toggle("fiveetools-library__listcol--size", !globalTerm && item?.tool === "size");
+		this.listColEl?.classList.toggle("fiveetools-library__listcol--size", !globalTerm && (item?.tool === "size" || item?.tool === "demographics"));
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--random", !globalTerm && item?.tool === "random");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--dungeon", !globalTerm && item?.tool === "dungeon");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--table", !globalTerm && item?.tool === "table");
@@ -529,6 +530,10 @@ export class FiveEToolsLibraryView extends ItemView {
 		if (item?.tool !== "size" && this.readerEl?.hasClass("fiveetools-size-reader")) {
 			this.readerEl.empty();
 			this.readerEl.removeClass("fiveetools-size-reader");
+		}
+		if (item?.tool !== "demographics" && this.readerEl?.hasClass("fiveetools-demographics-reader")) {
+			this.readerEl.empty();
+			this.readerEl.removeClass("fiveetools-demographics-reader");
 		}
 		if (item?.tool !== "random" && this.readerEl?.hasClass("fiveetools-random-reader")) {
 			this.readerEl.empty();
@@ -663,6 +668,17 @@ export class FiveEToolsLibraryView extends ItemView {
 			renderEncounterSize(this.listEl, this.readerEl, {
 				session: this.plugin._sizeSession || {},
 				onSessionChange: (next) => { this.plugin._sizeSession = next; },
+			});
+			this.docs = [];
+			return;
+		}
+
+		if (item?.tool === "demographics") {
+			this.searchRowEl.style.display = "none";
+			if (this.filterEl) this.filterEl.style.display = "none";
+			renderDemographics(this.listEl, this.readerEl, {
+				session: this.plugin._demographicsSession || {},
+				onSessionChange: (next) => { this.plugin._demographicsSession = next; },
 			});
 			this.docs = [];
 			return;
@@ -1187,6 +1203,7 @@ function clearListToolClasses (el) {
 		"fiveetools-dpr",
 		"fiveetools-sim",
 		"fiveetools-size",
+		"fiveetools-demographics",
 		"fiveetools-random",
 		"fiveetools-dungeon",
 		"fiveetools-dmscreen",
@@ -1302,7 +1319,11 @@ function currentNavItem (navId) {
 		const item = group.items.find(it => it.id === navId);
 		if (item) return item;
 	}
-	return LIBRARY_NAV[1].items.find(it => it.id === "class") || LIBRARY_NAV[1].items[0];
+	for (const group of LIBRARY_NAV) {
+		const classes = group.items.find(it => it.id === "class");
+		if (classes) return classes;
+	}
+	return LIBRARY_NAV[0].items[0];
 }
 
 function navItemForDoc (doc) {

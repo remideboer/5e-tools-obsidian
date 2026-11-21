@@ -62,7 +62,6 @@ export const LIBRARY_NAV = [
 			{id: "campaign", label: "Campaigns", tool: "campaign"},
 			{id: "notes", label: "Notes", tool: "notes"},
 			{id: "encounter", label: "Encounter Composer", tool: "encounter"},
-			{id: "size", label: "Encounter size", tool: "size"},
 			{id: "table", label: "Table", tool: "table"},
 			{id: "map", label: "Map", tool: "map"},
 			{id: "dice", label: "Dice roller", tool: "dice"},
@@ -74,6 +73,13 @@ export const LIBRARY_NAV = [
 			{id: "dungeon", label: "Dungeon", tool: "dungeon"},
 			{id: "rolltables", label: "Roll tables", tool: "rolltables"},
 			{id: "sim", label: "Simulation", tool: "sim"},
+		],
+	},
+	{
+		group: "Calculators",
+		items: [
+			{id: "demographics", label: "Demographics", tool: "demographics"},
+			{id: "size", label: "Encounter size", tool: "size"},
 		],
 	},
 	{

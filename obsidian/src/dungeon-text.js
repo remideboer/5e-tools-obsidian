@@ -576,23 +576,26 @@ function take (slot, rng, tags, scores, linkBonus) {
 
 function composeNotes (rng, tags, rooms, scores, linkBonus) {
 	const source = (rooms || [])
-		.filter(room => room.w > 1 && room.h > 1)
-		.sort((a, b) => (b.w * b.h) - (a.w * a.h) || (a.n || 0) - (b.n || 0))
-		.slice(0, 5);
+		.filter(room => room.n)
+		.sort((a, b) => (b.w * b.h) - (a.w * a.h) || a.n - b.n);
 	const used = new Set();
-	const notes = source.map(room => {
+	const notes = [];
+	for (const room of source) {
 		const labels = LINES.filter(line => line.slot === "label" && !used.has(line.id));
+		if (!labels.length) break;
 		const label = pickWeighted(labels, rng, scores, linkBonus, tags);
+		if (!label) break;
 		used.add(label.id);
 		carry(label, scores, linkBonus);
 		const bound = LINES.filter(line => line.slot === "note" && line.label === label.id);
-		const noteLine = pickWeighted(bound, rng, scores, linkBonus, tags);
-		return {
+		const noteLine = bound.length ? pickWeighted(bound, rng, scores, linkBonus, tags) : null;
+		notes.push({
 			roomId: room.id,
 			n: room.n,
-			text: `${label.text}. ${noteLine.text}`,
-		};
-	});
+			label: label.text,
+			text: noteLine ? `${label.text}. ${noteLine.text}` : label.text,
+		});
+	}
 	notes.sort((a, b) => (a.n || 0) - (b.n || 0));
 	return notes;
 }
