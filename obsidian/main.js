@@ -16,6 +16,7 @@ import {registerFiveETagPostProcessor} from "./src/fivee-tag.js";
 import {FiveEToolsMapPlayerView, teardownMapView, toggleMapPlayerZoomFreeze} from "./src/map-view.js";
 import {FiveEToolsTableView} from "./src/table-view.js";
 import {registerHeicImport} from "./src/heic-import.js";
+import {bindImageViewer} from "./src/image-zoom.js";
 import {installInputClears} from "./src/search-field.js";
 import {sameShortcut, shortcutFromEvent} from "./src/shortcuts.js";
 
@@ -32,6 +33,7 @@ export default class FiveEToolsPlugin extends Plugin {
 		setStyleHint(this.settings.style);
 		registerFiveEToolsIcon();
 		registerHeicImport(this);
+		bindImageViewer(this);
 		this.register(installInputClears());
 
 		this.registerView(

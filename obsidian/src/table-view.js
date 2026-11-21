@@ -22,6 +22,7 @@ import {ICON_ID} from "./icon.js";
 import {ensureTableSession, onTableChange, refreshTable, bindTableEncounterSync} from "./table-session.js";
 import {mountTableOverlay, repaintTableMarks, setTableLaser} from "./table-overlay.js";
 import {TABLE_ICON_CREDIT} from "./table-icons.js";
+import {applyPinch} from "./image-zoom.js";
 
 let nextId = 1;
 
@@ -341,8 +342,8 @@ function paintTableMirror (host, plugin) {
 		repaintTableMarks(plugin);
 	});
 	const zoomLabel = toolbar.createSpan({cls: "fiveetools-table-mirror__zoom-label"});
-	mirrorButton(toolbar, "zoom-out", "Zoom out", () => setZoom(ui.zoom - MIRROR_ZOOM_STEP));
-	mirrorButton(toolbar, "zoom-in", "Zoom in", () => setZoom(ui.zoom + MIRROR_ZOOM_STEP));
+	mirrorButton(toolbar, "zoom-out", "Zoom out", () => setZoom(clampMirrorZoom(ui.zoom, true) - MIRROR_ZOOM_STEP));
+	mirrorButton(toolbar, "zoom-in", "Zoom in", () => setZoom(clampMirrorZoom(ui.zoom, true) + MIRROR_ZOOM_STEP));
 	mirrorButton(toolbar, "locate-fixed", "Reset zoom", () => {
 		ui.zoom = 1;
 		ui.panX = 0;
@@ -377,6 +378,9 @@ function paintTableMirror (host, plugin) {
 
 	let active = null;
 	let pendingTextPoint = null;
+	let pinch = null;
+	let pinchBlock = false;
+	const pointers = new Map();
 	const syncTools = () => {
 		for (const [mode, button] of toolButtons) button.classList.toggle("is-selected", ui.tool === mode);
 		stampSelect.parentElement.style.display = ui.tool === "stamp" ? "" : "none";
@@ -392,15 +396,15 @@ function paintTableMirror (host, plugin) {
 	}
 	syncTools();
 
-	const applyView = () => {
-		ui.zoom = clampMirrorZoom(ui.zoom);
+	const applyView = (snap = true) => {
+		ui.zoom = clampMirrorZoom(ui.zoom, snap);
 		clampMirrorPan(ui, surface);
 		viewport.style.transform = `translate(${ui.panX}px, ${ui.panY}px) scale(${ui.zoom})`;
 		zoomLabel.setText(`${Math.round(ui.zoom * 100)}%`);
 	};
 	const setZoom = (next, focus = null) => {
-		const before = clampMirrorZoom(ui.zoom);
-		const after = clampMirrorZoom(next);
+		const before = clampMirrorZoom(ui.zoom, false);
+		const after = clampMirrorZoom(next, true);
 		if (after === before && !focus) {
 			applyView();
 			return;
@@ -435,6 +439,25 @@ function paintTableMirror (host, plugin) {
 			try { surface.releasePointerCapture(evt.pointerId); } catch (_) { /* already released */ }
 			return;
 		}
+		if (active.kind === "tap") {
+			const tap = active;
+			active = null;
+			try { surface.releasePointerCapture(evt.pointerId); } catch (_) { /* already released */ }
+			if (evt.type === "pointercancel") return;
+			if (tap.tool === "eraser") {
+				session.marks = session.marks.filter(mark => mark.id !== tap.id);
+				repaintTableMarks(plugin);
+			} else if (tap.tool === "stamp") {
+				commit({kind: "stamp", icon: ui.stamp, color: ui.color, ...tap.point});
+			} else if (tap.tool === "place") {
+				const named = /^[A-D]$/.test(ui.place);
+				commit({kind: "place", place: named ? "" : ui.place, label: named ? ui.place : titleCase(ui.place), color: ui.color, ...tap.point});
+			} else if (tap.tool === "write") {
+				pendingTextPoint = tap.point;
+				textInput.focus();
+			}
+			return;
+		}
 		if (active.tool === "laser") setTableLaser(plugin, null);
 		else if (active.mark) {
 			const dx = Number(active.mark.x2 ?? active.mark.x) - active.mark.x;
@@ -445,17 +468,80 @@ function paintTableMirror (host, plugin) {
 		active = null;
 		try { surface.releasePointerCapture(evt.pointerId); } catch (_) { /* already released */ }
 	};
+	const cancelActiveGesture = () => {
+		pendingTextPoint = null;
+		if (!active) {
+			setTableLaser(plugin, null);
+			return;
+		}
+		if (active.tool === "laser") setTableLaser(plugin, null);
+		overlay.setDraft(null);
+		try { surface.releasePointerCapture(active.pointerId); } catch (_) { /* already released */ }
+		active = null;
+	};
+	const pinchFromPointers = () => {
+		const pts = [...pointers.values()];
+		if (pts.length < 2) return null;
+		const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+		const rect = surface.getBoundingClientRect();
+		const focusX = (pts[0].x + pts[1].x) / 2 - rect.left;
+		const focusY = (pts[0].y + pts[1].y) / 2 - rect.top;
+		const zoom = ui.zoom || 1;
+		return {
+			startZoom: zoom,
+			startDist: dist,
+			worldX: (focusX - ui.panX) / zoom,
+			worldY: (focusY - ui.panY) / zoom,
+		};
+	};
+	const applyMirrorPinch = () => {
+		if (!pinch || pointers.size < 2) return;
+		const pts = [...pointers.values()];
+		const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || pinch.startDist;
+		const rect = surface.getBoundingClientRect();
+		const next = applyPinch({
+			startZoom: pinch.startZoom,
+			startDist: pinch.startDist,
+			dist,
+			worldX: pinch.worldX,
+			worldY: pinch.worldY,
+			focusX: (pts[0].x + pts[1].x) / 2 - rect.left,
+			focusY: (pts[0].y + pts[1].y) / 2 - rect.top,
+			min: MIRROR_ZOOM_MIN,
+			max: MIRROR_ZOOM_MAX,
+			viewW: surface.clientWidth,
+			viewH: surface.clientHeight,
+			contentW: surface.clientWidth,
+			contentH: surface.clientHeight,
+		});
+		ui.zoom = next.zoom;
+		ui.panX = next.panX;
+		ui.panY = next.panY;
+		applyView(false);
+	};
 	surface.addEventListener("wheel", (evt) => {
 		if (!src.url) return;
 		evt.preventDefault();
 		const step = evt.deltaY < 0 ? MIRROR_ZOOM_STEP : -MIRROR_ZOOM_STEP;
-		setZoom(ui.zoom + step, evt);
+		setZoom(clampMirrorZoom(ui.zoom, true) + step, evt);
 	}, {passive: false});
 	surface.addEventListener("auxclick", (evt) => {
 		if (evt.button === 1) evt.preventDefault();
 	});
 	surface.addEventListener("pointerdown", (evt) => {
 		if (!src.url) return;
+		if (evt.pointerType === "touch") pointers.set(evt.pointerId, {x: evt.clientX, y: evt.clientY});
+		if (evt.pointerType === "touch" && pointers.size >= 2) {
+			cancelActiveGesture();
+			pinchBlock = true;
+			pinch = pinchFromPointers();
+			evt.preventDefault();
+			return;
+		}
+		if (pinchBlock) {
+			evt.preventDefault();
+			return;
+		}
 		const pan = evt.button === 1 || (evt.button === 0 && evt.altKey);
 		if (pan) {
 			if (ui.zoom <= 1) return;
@@ -475,25 +561,11 @@ function paintTableMirror (host, plugin) {
 		const point = overlay.pointFromEvent(evt);
 		if (!point) return;
 		evt.preventDefault();
-		if (ui.tool === "eraser") {
-			const id = overlay.markIdFromEvent(evt);
-			if (!id) return;
-			session.marks = session.marks.filter(mark => mark.id !== id);
-			repaintTableMarks(plugin);
-			return;
-		}
-		if (ui.tool === "stamp") {
-			commit({kind: "stamp", icon: ui.stamp, color: ui.color, ...point});
-			return;
-		}
-		if (ui.tool === "place") {
-			const named = /^[A-D]$/.test(ui.place);
-			commit({kind: "place", place: named ? "" : ui.place, label: named ? ui.place : titleCase(ui.place), color: ui.color, ...point});
-			return;
-		}
-		if (ui.tool === "write") {
-			pendingTextPoint = point;
-			textInput.focus();
+		if (ui.tool === "eraser" || ui.tool === "stamp" || ui.tool === "place" || ui.tool === "write") {
+			const id = ui.tool === "eraser" ? overlay.markIdFromEvent(evt) : "";
+			if (ui.tool === "eraser" && !id) return;
+			active = {pointerId: evt.pointerId, kind: "tap", tool: ui.tool, point, id};
+			surface.setPointerCapture(evt.pointerId);
 			return;
 		}
 		active = {pointerId: evt.pointerId, tool: ui.tool, start: point, mark: null};
@@ -508,14 +580,22 @@ function paintTableMirror (host, plugin) {
 		surface.setPointerCapture(evt.pointerId);
 	});
 	surface.addEventListener("pointermove", (evt) => {
+		if (pointers.has(evt.pointerId)) pointers.set(evt.pointerId, {x: evt.clientX, y: evt.clientY});
+		if (pinch && pointers.size >= 2) {
+			evt.preventDefault();
+			applyMirrorPinch();
+			return;
+		}
+		if (pinchBlock) return;
 		if (!active || evt.pointerId !== active.pointerId) return;
 		evt.preventDefault();
 		if (active.kind === "pan") {
 			ui.panX = active.panX + (evt.clientX - active.x);
 			ui.panY = active.panY + (evt.clientY - active.y);
-			applyView();
+			applyView(false);
 			return;
 		}
+		if (active.kind === "tap") return;
 		const point = overlay.pointFromEvent(evt);
 		if (!point) return;
 		if (active.tool === "laser") {
@@ -531,8 +611,29 @@ function paintTableMirror (host, plugin) {
 		}
 		overlay.setDraft(active.mark);
 	});
-	surface.addEventListener("pointerup", endPointer);
-	surface.addEventListener("pointercancel", endPointer);
+	const finishPointer = (evt) => {
+		const tracked = pointers.has(evt.pointerId);
+		if (tracked) pointers.delete(evt.pointerId);
+		if (tracked && pointers.size >= 2) pinch = pinchFromPointers();
+		else if (tracked) pinch = null;
+		const blocking = pinchBlock;
+		if (pointers.size === 0) pinchBlock = false;
+		if (blocking && tracked) {
+			if (active?.pointerId === evt.pointerId) {
+				overlay.setDraft(null);
+				if (active.tool === "laser") setTableLaser(plugin, null);
+				try { surface.releasePointerCapture(evt.pointerId); } catch (_) { /* already released */ }
+				active = null;
+			}
+			return;
+		}
+		endPointer(evt);
+	};
+	surface.addEventListener("pointerup", finishPointer);
+	surface.addEventListener("pointercancel", finishPointer);
+	surface.addEventListener("touchmove", (evt) => {
+		if (pointers.size >= 2) evt.preventDefault();
+	}, {passive: false});
 	textInput.addEventListener("keydown", (evt) => {
 		if (evt.key !== "Enter") return;
 		evt.preventDefault();
@@ -551,10 +652,13 @@ function paintTableMirror (host, plugin) {
 	};
 }
 
-function clampMirrorZoom (zoom) {
+function clampMirrorZoom (zoom, snap = true) {
 	const n = Number(zoom);
 	if (!Number.isFinite(n)) return 1;
-	return Math.max(MIRROR_ZOOM_MIN, Math.min(MIRROR_ZOOM_MAX, Math.round(n / MIRROR_ZOOM_STEP) * MIRROR_ZOOM_STEP));
+	const clamped = Math.max(MIRROR_ZOOM_MIN, Math.min(MIRROR_ZOOM_MAX, n));
+	if (!snap) return clamped;
+	const stepped = Math.round(clamped / MIRROR_ZOOM_STEP) * MIRROR_ZOOM_STEP;
+	return Math.max(MIRROR_ZOOM_MIN, Math.min(MIRROR_ZOOM_MAX, stepped));
 }
 
 function clampMirrorPan (ui, surface) {

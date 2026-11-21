@@ -3295,6 +3295,7 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 	height: auto;
 	max-width: 100%;
 	display: block;
+	cursor: zoom-in;
 }
 
 .fiveetools-dungeon__secret {
@@ -3564,6 +3565,11 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 	min-height: 240px;
 	overflow: hidden;
 	background: #000;
+	touch-action: none;
+}
+
+.fiveetools-table-mirror__viewport,
+.fiveetools-table-mirror__viewport * {
 	touch-action: none;
 }
 
@@ -5354,6 +5360,61 @@ body.is-mobile [data-fiveetools-hover="1"] {
 	object-fit: contain;
 	background: var(--background-secondary);
 	border-radius: 8px;
+}
+
+.fiveetools-view__images img,
+.fiveetools-adventure__prose img,
+.fiveetools-refmaps__image,
+.fiveetools-dmscreen__token {
+	cursor: zoom-in;
+}
+
+.fiveetools-image-zoom {
+	position: fixed;
+	inset: 0;
+	z-index: 100000;
+	background: rgba(0, 0, 0, 0.92);
+	touch-action: none;
+	overflow: hidden;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.fiveetools-image-zoom,
+.fiveetools-image-zoom * {
+	touch-action: none;
+}
+
+.fiveetools-image-zoom__img {
+	position: absolute;
+	top: 0;
+	left: 0;
+	max-width: none;
+	max-height: none;
+	transform-origin: 0 0;
+	user-select: none;
+	-webkit-user-drag: none;
+	-webkit-touch-callout: none;
+}
+
+.fiveetools-image-zoom__close {
+	position: absolute;
+	top: max(12px, env(safe-area-inset-top));
+	right: max(12px, env(safe-area-inset-right));
+	z-index: 1;
+	box-sizing: border-box;
+	width: 44px;
+	height: 44px;
+	margin: 0;
+	padding: 0;
+	border: none;
+	border-radius: 22px;
+	background: rgba(0, 0, 0, 0.55);
+	color: #fff;
+	font: 28px/44px sans-serif;
+	text-align: center;
+	cursor: pointer;
 }
 
 .fiveetools-view__stats {
