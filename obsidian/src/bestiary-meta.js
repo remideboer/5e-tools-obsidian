@@ -133,6 +133,10 @@ export async function loadMonsterMeta (plugin) {
 	if (officialReady && officialMap) return officialMap;
 	const map = new Map();
 	officialMap = map;
+	if (await loadPackedMonsterMeta(plugin, map)) {
+		officialReady = true;
+		return map;
+	}
 	try {
 		const index = await readPluginJson(plugin, "data", "bestiary", "index.json");
 		const UrlUtil = getUrlUtil();
@@ -179,6 +183,28 @@ export function getMonsterMeta (doc) {
 		if (ent) return inheritMeta(monsterMetaFromEnt(ent), map);
 	}
 	return null;
+}
+
+async function loadPackedMonsterMeta (plugin, map) {
+	try {
+		const packed = await readPluginJson(plugin, "data", "generated", "gendata-bestiary-meta.json");
+		if (!packed || typeof packed !== "object" || Array.isArray(packed)) return false;
+		for (const [key, meta] of Object.entries(packed)) {
+			if (!meta || typeof meta !== "object") continue;
+			map.set(key, {
+				cr: meta.cr == null ? "" : String(meta.cr),
+				types: Array.isArray(meta.types) ? meta.types : [],
+				sizes: Array.isArray(meta.sizes) ? meta.sizes : [],
+				alignments: Array.isArray(meta.alignments) ? meta.alignments : [],
+				environments: Array.isArray(meta.environments) ? meta.environments : [],
+				hp: meta.hp ?? null,
+				ac: meta.ac ?? null,
+			});
+		}
+		return map.size > 0;
+	} catch (_) {
+		return false;
+	}
 }
 
 function ensureOfficialMeta () {

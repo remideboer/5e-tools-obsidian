@@ -112,6 +112,10 @@ export async function loadItemMeta (plugin) {
 	if (officialReady && officialMap) return officialMap;
 	const map = new Map();
 	officialMap = map;
+	if (await loadPackedItemMeta(plugin, map)) {
+		officialReady = true;
+		return map;
+	}
 	try {
 		const UrlUtil = getUrlUtil();
 		const hashOf = UrlUtil.URL_TO_HASH_BUILDER.item || UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_ITEMS];
@@ -162,6 +166,25 @@ export async function loadItemMeta (plugin) {
 	} catch (_) { /* missing items leave rows without meta */ }
 	officialReady = true;
 	return map;
+}
+
+async function loadPackedItemMeta (plugin, map) {
+	try {
+		const packed = await readPluginJson(plugin, "data", "generated", "gendata-item-meta.json");
+		if (!packed || typeof packed !== "object" || Array.isArray(packed)) return false;
+		for (const [key, meta] of Object.entries(packed)) {
+			if (!meta || typeof meta !== "object") continue;
+			const rarity = String(meta.rarity || "");
+			map.set(key, {
+				rarity,
+				rarityShort: rarityShort(rarity),
+				types: Array.isArray(meta.types) ? meta.types.map(it => String(it)) : [],
+			});
+		}
+		return map.size > 0;
+	} catch (_) {
+		return false;
+	}
 }
 
 function itemMetaFromEnt (ent) {

@@ -71,6 +71,7 @@ export const LIBRARY_NAV = [
 			{id: "homebrew", label: "Homebrew", tool: "homebrew"},
 			{id: "loot", label: "Loot Generator", tool: "loot"},
 			{id: "random", label: "Random", tool: "random"},
+			{id: "dungeon", label: "Dungeon", tool: "dungeon"},
 			{id: "rolltables", label: "Roll tables", tool: "rolltables"},
 			{id: "sim", label: "Simulation", tool: "sim"},
 		],

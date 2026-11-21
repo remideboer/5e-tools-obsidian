@@ -1,0 +1,542 @@
+import {Notice, TFile, normalizePath} from "obsidian";
+import {
+	DUNGEON_TAGS,
+	dungeonTagKey,
+	generateDungeon,
+	normalizeDungeonTags,
+	randomDungeonTags,
+	toggleDungeonTag,
+} from "./dungeon-generate.js";
+
+const NOTE_MODES = [
+	["default", "Default"],
+	["legend", "Legend"],
+	["numbers", "Numbers"],
+	["off", "Off"],
+];
+
+export function renderDungeonTool (listEl, readerEl, {plugin, session = {}, onSessionChange} = {}) {
+	listEl.empty();
+	listEl.addClass("fiveetools-dungeon");
+	readerEl?.empty();
+	readerEl?.addClass("fiveetools-dungeon-reader");
+
+	const state = {
+		seed: String(session.seed || "").trim() || newSeed(),
+		tags: normalizeDungeonTags(Array.isArray(session.tags) ? session.tags : ["medium"]),
+		notes: knownNotes(session.notes) ? session.notes : "default",
+		dungeon: null,
+	};
+	state.dungeon = sameDungeon(session.dungeon, state)
+		? session.dungeon
+		: generateDungeon(state.seed, {tags: state.tags});
+
+	const emit = () => onSessionChange?.({
+		seed: state.seed,
+		tags: state.tags.slice(),
+		notes: state.notes,
+		dungeon: state.dungeon,
+	});
+
+	const rebuild = () => {
+		state.dungeon = generateDungeon(state.seed, {tags: state.tags});
+		emit();
+		paintPage();
+	};
+
+	listEl.createEl("h3", {text: "Dungeon"});
+	listEl.createEl("p", {
+		cls: "fiveetools-view__meta",
+		text: "Same seed and tags, same page.",
+	});
+
+	const seedWrap = listEl.createDiv({cls: "fiveetools-size__field"});
+	seedWrap.createEl("label", {text: "Seed"});
+	const seedInput = seedWrap.createEl("input", {
+		cls: "fiveetools-no-clear",
+		attr: {type: "text", placeholder: "Seed"},
+	});
+	seedInput.value = state.seed;
+	seedInput.addEventListener("keydown", (evt) => {
+		if (evt.key !== "Enter") return;
+		evt.preventDefault();
+		const raw = seedInput.value.trim();
+		state.seed = raw || newSeed();
+		seedInput.value = state.seed;
+		rebuild();
+		seedInput.focus();
+	});
+
+	const notesWrap = listEl.createDiv({cls: "fiveetools-size__field"});
+	notesWrap.createEl("label", {text: "Notes"});
+	const notesSelect = notesWrap.createEl("select");
+	for (const [id, label] of NOTE_MODES) {
+		notesSelect.createEl("option", {text: label, attr: {value: id}});
+	}
+	notesSelect.value = state.notes;
+	notesSelect.addEventListener("change", () => {
+		state.notes = knownNotes(notesSelect.value) ? notesSelect.value : "default";
+		emit();
+		paintPage();
+	});
+
+	listEl.createEl("div", {cls: "fiveetools-view__meta", text: "Tags"});
+	const cloud = listEl.createDiv({cls: "fiveetools-dungeon__tags"});
+	for (const tag of DUNGEON_TAGS) {
+		const btn = cloud.createEl("button", {
+			text: tag.label,
+			cls: "fiveetools-dungeon__tag",
+			attr: {type: "button", title: tag.hint, "data-tag": tag.id},
+		});
+		btn.addEventListener("click", () => {
+			state.tags = toggleDungeonTag(state.tags, tag.id);
+			syncTags();
+			rebuild();
+		});
+	}
+
+	const actions = listEl.createDiv({cls: "fiveetools-dungeon__actions"});
+	const generateBtn = actions.createEl("button", {
+		text: "Generate",
+		cls: "fiveetools-btn",
+		attr: {type: "button"},
+	});
+	generateBtn.addEventListener("click", () => {
+		state.seed = newSeed();
+		seedInput.value = state.seed;
+		rebuild();
+	});
+	const randomBtn = actions.createEl("button", {
+		text: "Random",
+		cls: "fiveetools-btn",
+		attr: {type: "button"},
+	});
+	randomBtn.addEventListener("click", () => {
+		state.seed = newSeed();
+		seedInput.value = state.seed;
+		state.tags = randomDungeonTags();
+		syncTags();
+		rebuild();
+	});
+	const saveBtn = actions.createEl("button", {
+		text: "Save",
+		cls: "fiveetools-btn",
+		attr: {type: "button"},
+	});
+	saveBtn.addEventListener("click", () => {
+		void saveDungeon(plugin, state.dungeon, state.notes);
+	});
+
+	syncTags();
+	emit();
+	paintPage();
+
+	function syncTags () {
+		cloud.querySelectorAll("[data-tag]").forEach(btn => {
+			btn.classList.toggle("is-on", state.tags.includes(btn.getAttribute("data-tag")));
+		});
+	}
+
+	function paintPage () {
+		if (!readerEl) return;
+		readerEl.empty();
+		readerEl.addClass("fiveetools-dungeon-reader");
+		const page = readerEl.createDiv({cls: "fiveetools-dungeon__page"});
+		page.innerHTML = dungeonSvg(state.dungeon, {notes: state.notes});
+	}
+}
+
+export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {}) {
+	const rooms = dungeon?.rooms || [];
+	if (!rooms.length) {
+		return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"></svg>`;
+	}
+	const cell = 26;
+	const noteW = 168;
+	const showCallouts = notes === "default";
+	const showLegend = notes === "legend";
+	const showNumbers = notes !== "off";
+	const minX = Math.min(...rooms.map(room => room.x));
+	const minY = Math.min(...rooms.map(room => room.y));
+	const maxX = Math.max(...rooms.map(room => room.x + room.w));
+	const maxY = Math.max(...rooms.map(room => room.y + room.h));
+	const mapW = (maxX - minX) * cell;
+	const mapH = (maxY - minY) * cell;
+	const storyLines = wrap(dungeon.story || "", Math.max(36, Math.floor((Math.max(mapW, 420) - 48) / 6.4)));
+	const padTop = 58 + storyLines.length * 16;
+	const callouts = showCallouts
+		? placeCallouts(dungeon.notes || [], rooms, {minX, minY, cell, padTop, noteW, mapW, mapH})
+		: [];
+	let minPX = 0;
+	let maxPX = mapW;
+	let maxPY = padTop + mapH;
+	for (const box of callouts) {
+		minPX = Math.min(minPX, box.x);
+		maxPX = Math.max(maxPX, box.x + box.w);
+		maxPY = Math.max(maxPY, box.y + box.h);
+	}
+	const shiftX = 20 - minPX;
+	const width = maxPX + shiftX + 20;
+	const legendTop = Math.max(padTop + mapH, ...callouts.map(box => box.y + box.h)) + 18;
+	const legend = showLegend ? legendBlock(dungeon.notes || [], shiftX + 8, legendTop, width - 48) : [];
+	const height = Math.max(maxPY, ...legend.map(line => line.y + 8)) + 20;
+	const gx = (x) => shiftX + (x - minX) * cell;
+	const gy = (y) => padTop + (y - minY) * cell;
+	const rng = inkRng(dungeon.seed || "");
+	const parts = [];
+	const attr = (cls, extra) => standalone ? extra : `class="${cls}"`;
+
+	parts.push(`<rect width="${width}" height="${height}" ${attr("fiveetools-dungeon__sheet", `fill="#f4efe4"`)}/>`);
+	parts.push(`<text x="${width / 2}" y="34" text-anchor="middle" ${attr("fiveetools-dungeon__title", `fill="#1c1915" font-size="24" font-family="Palatino, Georgia, serif"`)}>${esc(dungeon.title || "Dungeon")}</text>`);
+	storyLines.forEach((line, index) => {
+		parts.push(`<text x="${width / 2}" y="${54 + index * 16}" text-anchor="middle" ${attr("fiveetools-dungeon__story", `fill="#2a241c" font-size="13" font-style="italic" font-family="Palatino, Georgia, serif"`)}>${esc(line)}</text>`);
+	});
+
+	for (const room of rooms) {
+		if (room.shape === "round") {
+			const cx = gx(room.x + room.w / 2);
+			const cy = gy(room.y + room.h / 2);
+			const rx = room.w * cell / 2 - 1;
+			const ry = room.h * cell / 2 - 1;
+			const clip = `room-${room.id}`;
+			parts.push(`<clipPath id="${clip}"><ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}"/></clipPath>`);
+			parts.push(`<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}" ${attr("fiveetools-dungeon__floor", `fill="#efe6d6"`)}/>`);
+			parts.push(`<g clip-path="url(#${clip})">${gridLines(room, gx, gy, attr)}</g>`);
+			parts.push(`<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(rx)}" ry="${n(ry)}" ${attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)}/>`);
+		} else {
+			parts.push(`<rect x="${gx(room.x)}" y="${gy(room.y)}" width="${room.w * cell}" height="${room.h * cell}" ${attr("fiveetools-dungeon__floor", `fill="#efe6d6"`)}/>`);
+			parts.push(gridLines(room, gx, gy, attr));
+		}
+	}
+
+	for (const room of rooms) {
+		if (room.shape === "round") continue;
+		for (const edge of roomEdges(room, dungeon.doors || [])) {
+			const outside = edgeIsOutside(room, edge, rooms);
+			if (!outside) {
+				parts.push(line(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
+				continue;
+			}
+			const pts = jitterEdge(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, rng);
+			parts.push(`<polyline points="${pts.map(pt => `${n(pt[0])},${n(pt[1])}`).join(" ")}" ${attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)}/>`);
+			for (let i = 1; i < pts.length - 1; i += 1) {
+				const len = 5 + rng() * 6;
+				parts.push(line(pts[i][0], pts[i][1], pts[i][0] + edge.out[0] * len, pts[i][1] + edge.out[1] * len, attr("fiveetools-dungeon__fringe", `fill="none" stroke="#1c1915" stroke-width="0.8"`)));
+			}
+		}
+	}
+
+	for (const door of dungeon.doors || []) {
+		if (door.kind !== "entrance" && door.kind !== "backdoor") continue;
+		const dir = OUT[door.out || "s"];
+		const x = gx(door.axis === "h" ? door.x + 0.5 : door.x);
+		const y = gy(door.axis === "h" ? door.y : door.y + 0.5);
+		parts.push(line(x, y, x + dir[0] * cell * 0.7, y + dir[1] * cell * 0.7, attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
+	}
+
+	const stairRoom = rooms[dungeon.stairs];
+	if (stairRoom) {
+		const cx = gx(stairRoom.x + stairRoom.w / 2);
+		const cy = gy(stairRoom.y + stairRoom.h / 2);
+		const half = Math.min(stairRoom.w, stairRoom.h) * cell * 0.22;
+		for (let i = -1; i <= 1; i++) {
+			parts.push(line(cx - half, cy + i * 5, cx + half, cy + i * 5, attr("fiveetools-dungeon__stairs", `fill="none" stroke="#6b6256" stroke-width="1.4"`)));
+		}
+	}
+
+	if (showNumbers) {
+		for (const room of rooms) {
+			if (!room.n) continue;
+			parts.push(`<text x="${n(gx(room.x + room.w / 2))}" y="${n(gy(room.y + room.h / 2) + 5)}" text-anchor="middle" ${attr("fiveetools-dungeon__number", `fill="#1c1915" font-size="15" font-family="Palatino, Georgia, serif" font-weight="700"`)}>${room.n}</text>`);
+		}
+	}
+
+	for (const box of callouts) {
+		const x = box.x + shiftX;
+		parts.push(`<rect x="${n(x)}" y="${n(box.y)}" width="${box.w}" height="${box.h}" rx="2" ${attr("fiveetools-dungeon__note", `fill="#f7f3ea" stroke="#1c1915" stroke-width="1"`)}/>`);
+		box.lines.forEach((textLine, index) => {
+			parts.push(`<text x="${n(x + 8)}" y="${n(box.y + 16 + index * 13)}" ${attr("fiveetools-dungeon__note-text", `fill="#1c1915" font-size="11" font-family="Palatino, Georgia, serif"`)}>${esc(textLine)}</text>`);
+		});
+	}
+	for (const lineItem of legend) {
+		parts.push(`<text x="${lineItem.x}" y="${lineItem.y}" ${attr("fiveetools-dungeon__note-text", `fill="#1c1915" font-size="12" font-family="Palatino, Georgia, serif"`)}>${esc(lineItem.text)}</text>`);
+	}
+
+	const rootAttrs = standalone
+		? `xmlns="http://www.w3.org/2000/svg"`
+		: `class="fiveetools-dungeon__svg"`;
+	const body = `<svg ${rootAttrs} viewBox="0 0 ${n(width)} ${n(height)}">${parts.join("")}</svg>`;
+	return standalone ? `<?xml version="1.0" encoding="UTF-8"?>\n${body}` : body;
+}
+
+const OUT = {n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0]};
+
+function roomEdges (room, doors) {
+	const edges = [];
+	pushEdges(edges, room, "n", room.x, room.x + room.w, room.y, true);
+	pushEdges(edges, room, "s", room.x, room.x + room.w, room.y + room.h, true);
+	pushEdges(edges, room, "w", room.y, room.y + room.h, room.x, false);
+	pushEdges(edges, room, "e", room.y, room.y + room.h, room.x + room.w, false);
+	return edges.flatMap(edge => splitEdge(edge, doors));
+}
+
+function pushEdges (edges, room, side, from, to, at, horizontal) {
+	edges.push({room, side, from, to, at, horizontal, out: OUT[side]});
+}
+
+function splitEdge (edge, doors) {
+	const axis = edge.horizontal ? "h" : "v";
+	const gaps = [];
+	for (const door of doors) {
+		if (door.axis !== axis) continue;
+		const pos = axis === "h" ? door.y : door.x;
+		if (pos !== edge.at) continue;
+		const start = axis === "h" ? door.x : door.y;
+		const g0 = Math.max(edge.from, start);
+		const g1 = Math.min(edge.to, start + door.len);
+		if (g1 > g0) gaps.push([g0, g1]);
+	}
+	gaps.sort((a, b) => a[0] - b[0]);
+	const pieces = [];
+	let cursor = edge.from;
+	for (const [g0, g1] of gaps) {
+		if (g0 > cursor) pieces.push(piece(edge, cursor, g0));
+		cursor = Math.max(cursor, g1);
+	}
+	if (cursor < edge.to) pieces.push(piece(edge, cursor, edge.to));
+	return pieces;
+}
+
+function piece (edge, a, b) {
+	if (edge.horizontal) return {x1: a, y1: edge.at, x2: b, y2: edge.at, out: edge.out, room: edge.room};
+	return {x1: edge.at, y1: a, x2: edge.at, y2: b, out: edge.out, room: edge.room};
+}
+
+function edgeIsOutside (room, edge, rooms) {
+	const mx = (edge.x1 + edge.x2) / 2;
+	const my = (edge.y1 + edge.y2) / 2;
+	const point = {
+		x: mx + edge.out[0] * 0.2,
+		y: my + edge.out[1] * 0.2,
+	};
+	return !rooms.some(other => other.id !== room.id && containsRoom(other, point));
+}
+
+function containsRoom (room, point) {
+	return point.x > room.x && point.x < room.x + room.w && point.y > room.y && point.y < room.y + room.h;
+}
+
+function gridLines (room, gx, gy, attr) {
+	const parts = [];
+	for (let x = room.x + 1; x < room.x + room.w; x++) {
+		parts.push(line(gx(x), gy(room.y) + 2, gx(x), gy(room.y + room.h) - 2, attr("fiveetools-dungeon__grid", `fill="none" stroke="#d5cbb8" stroke-width="0.6"`)));
+	}
+	for (let y = room.y + 1; y < room.y + room.h; y++) {
+		parts.push(line(gx(room.x) + 2, gy(y), gx(room.x + room.w) - 2, gy(y), attr("fiveetools-dungeon__grid", `fill="none" stroke="#d5cbb8" stroke-width="0.6"`)));
+	}
+	return parts.join("");
+}
+
+function jitterEdge (x1, y1, x2, y2, out, rng) {
+	const len = Math.hypot(x2 - x1, y2 - y1);
+	const steps = Math.max(1, Math.round(len / 14));
+	const pts = [[x1, y1]];
+	for (let i = 1; i < steps; i++) {
+		const t = i / steps;
+		const j = (rng() - 0.5) * 5;
+		pts.push([x1 + (x2 - x1) * t + out[0] * j, y1 + (y2 - y1) * t + out[1] * j]);
+	}
+	pts.push([x2, y2]);
+	return pts;
+}
+
+function placeCallouts (notes, rooms, {minX, minY, cell, padTop, noteW, mapW, mapH}) {
+	const blocked = rooms.map(room => ({
+		x: (room.x - minX) * cell - 8,
+		y: padTop + (room.y - minY) * cell - 8,
+		w: room.w * cell + 16,
+		h: room.h * cell + 16,
+	}));
+	const placed = [];
+	for (const note of notes) {
+		const room = rooms.find(item => item.id === note.roomId);
+		if (!room) continue;
+		const lines = wrap(`${note.n}. ${note.text}`, 28);
+		const box = {
+			w: noteW,
+			h: 12 + lines.length * 13,
+			lines,
+			room,
+			cx: (room.x - minX + room.w / 2) * cell,
+			cy: padTop + (room.y - minY + room.h / 2) * cell,
+		};
+		const spot = clearSpot(box, blocked, placed, padTop, mapW, mapH);
+		placed.push({...box, x: spot.x, y: spot.y});
+	}
+	return placed;
+}
+
+function clearSpot (box, blocked, placed, minY, mapW, mapH) {
+	const left = box.cx - box.room.w * 13;
+	const right = box.cx + box.room.w * 13;
+	const top = box.cy - box.room.h * 13;
+	const bottom = box.cy + box.room.h * 13;
+	const gap = 14;
+	const mapCX = mapW / 2;
+	const mapCY = minY + mapH / 2;
+	const candidates = [
+		{x: right + gap, y: box.cy - box.h / 2, dx: 18, dy: 0},
+		{x: left - gap - box.w, y: box.cy - box.h / 2, dx: -18, dy: 0},
+		{x: box.cx - box.w / 2, y: bottom + gap, dx: 0, dy: 18},
+		{x: box.cx - box.w / 2, y: top - gap - box.h, dx: 0, dy: -18},
+	].sort((a, b) => {
+		const da = Math.hypot(a.x + box.w / 2 - mapCX, a.y + box.h / 2 - mapCY);
+		const db = Math.hypot(b.x + box.w / 2 - mapCX, b.y + box.h / 2 - mapCY);
+		return db - da;
+	});
+	let best = null;
+	for (const start of candidates) {
+		let x = start.x;
+		let y = start.y;
+		for (let step = 0; step < 28; step++) {
+			if (y < minY) y = minY;
+			const rect = {x, y, w: box.w, h: box.h};
+			const hit = blocked.some(item => overlaps(rect, item)) || placed.some(item => overlaps(rect, item));
+			if (!hit) {
+				const dist = Math.hypot(x + box.w / 2 - box.cx, y + box.h / 2 - box.cy);
+				if (!best || dist < best.dist) best = {x, y, dist};
+				break;
+			}
+			x += start.dx;
+			y += start.dy;
+		}
+	}
+	return best || {x: right + gap, y: Math.max(minY, box.cy - box.h / 2)};
+}
+
+function overlaps (a, b) {
+	return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function legendBlock (notes, x, top, width) {
+	const chars = Math.max(28, Math.floor(width / 6.6));
+	let y = top;
+	const lines = [];
+	for (const note of notes) {
+		for (const text of wrap(`${note.n}. ${note.text}`, chars)) {
+			lines.push({x, y, text});
+			y += 15;
+		}
+		y += 4;
+	}
+	return lines;
+}
+
+function line (x1, y1, x2, y2, attrs) {
+	return `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" ${attrs}/>`;
+}
+
+function wrap (text, width) {
+	const words = String(text || "").split(/\s+/).filter(Boolean);
+	const lines = [];
+	let current = "";
+	for (const word of words) {
+		const next = current ? `${current} ${word}` : word;
+		if (next.length > width && current) {
+			lines.push(current);
+			current = word;
+		} else current = next;
+	}
+	if (current) lines.push(current);
+	return lines.length ? lines : [""];
+}
+
+function n (value) {
+	return Math.round(value * 10) / 10;
+}
+
+function esc (text) {
+	return String(text).replace(/[&<>"]/g, (ch) => ({
+		"&": "&amp;",
+		"<": "&lt;",
+		">": "&gt;",
+		"\"": "&quot;",
+	}[ch]));
+}
+
+function inkRng (seed) {
+	let a = hashInk(String(seed || "") + "|ink");
+	return () => {
+		a |= 0;
+		a = a + 0x6D2B79F5 | 0;
+		let t = Math.imul(a ^ a >>> 15, 1 | a);
+		t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+}
+
+function hashInk (text) {
+	let h = 2166136261;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 16777619);
+	}
+	return h >>> 0;
+}
+
+function knownNotes (notes) {
+	return notes === "default" || notes === "legend" || notes === "numbers" || notes === "off";
+}
+
+function sameDungeon (dungeon, state) {
+	return !!(dungeon
+		&& dungeon.seed === state.seed
+		&& dungeonTagKey(dungeon.tags) === dungeonTagKey(state.tags)
+		&& dungeon.rooms?.length
+		&& dungeon.story);
+}
+
+function newSeed () {
+	const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
+	let out = "";
+	for (let i = 0; i < 6; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+	return out;
+}
+
+function notesRoot (plugin) {
+	return String(plugin?.settings?.notesFolder || "5etools").replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function fileSlug (seed) {
+	const clean = String(seed || "")
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 60);
+	return clean || "dungeon";
+}
+
+async function ensureFolder (app, folderPath) {
+	const parts = String(folderPath || "").split("/").filter(Boolean);
+	let acc = "";
+	for (const part of parts) {
+		acc = acc ? `${acc}/${part}` : part;
+		if (!app.vault.getAbstractFileByPath(acc)) await app.vault.createFolder(acc);
+	}
+}
+
+async function saveDungeon (plugin, dungeon, notes) {
+	try {
+		const folder = `${notesRoot(plugin)}/dungeons`;
+		await ensureFolder(plugin.app, folder);
+		const path = normalizePath(`${folder}/${fileSlug(dungeon.seed)}.svg`);
+		const svg = dungeonSvg(dungeon, {notes, standalone: true});
+		const existing = plugin.app.vault.getAbstractFileByPath(path);
+		if (existing instanceof TFile) await plugin.app.vault.modify(existing, svg);
+		else await plugin.app.vault.create(path, svg);
+		new Notice(`Saved ${path}`);
+	} catch (e) {
+		new Notice(e?.message || "Could not save that dungeon.");
+	}
+}

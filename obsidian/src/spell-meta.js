@@ -114,6 +114,10 @@ export async function loadSpellMeta (plugin) {
 	if (officialReady && officialMap) return officialMap;
 	const map = new Map();
 	officialMap = map;
+	if (await loadPackedSpellMeta(plugin, map)) {
+		officialReady = true;
+		return map;
+	}
 	try {
 		const index = await readPluginJson(plugin, "data", "spells", "index.json");
 		let sources = {};
@@ -149,6 +153,25 @@ export async function loadSpellMeta (plugin) {
 	} catch (_) { /* missing spells leave rows without level/classes */ }
 	officialReady = true;
 	return map;
+}
+
+async function loadPackedSpellMeta (plugin, map) {
+	try {
+		const packed = await readPluginJson(plugin, "data", "generated", "gendata-spell-meta.json");
+		if (!packed || typeof packed !== "object" || Array.isArray(packed)) return false;
+		for (const [key, meta] of Object.entries(packed)) {
+			if (!meta || typeof meta !== "object") continue;
+			const classes = Array.isArray(meta.classes) ? meta.classes.filter(Boolean) : [];
+			map.set(key, {
+				level: meta.level == null || meta.level === "" ? null : Number(meta.level),
+				classes,
+				classAbbrs: classes.map(classAbbr),
+			});
+		}
+		return map.size > 0;
+	} catch (_) {
+		return false;
+	}
 }
 
 function spellMetaFromEnt (ent, extraClasses = []) {

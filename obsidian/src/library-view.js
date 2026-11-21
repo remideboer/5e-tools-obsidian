@@ -4,9 +4,9 @@ import {ICON_ID} from "./icon.js";
 import {renderEntityPanel} from "./entity-reader.js";
 import {fulltextSourceDocs, listEntities, searchEntities} from "./search-index.js";
 import {ensureFulltextIndex, fulltextReady, stopFulltextBuild} from "./fulltext-index.js";
-import {BESTIARY_FILTER_OPTIONS, emptyBestiaryFilters, habitatFilterOptions} from "./bestiary-meta.js";
-import {SPELL_FILTER_OPTIONS, emptySpellFilters} from "./spell-meta.js";
-import {ITEM_FILTER_OPTIONS, emptyItemFilters} from "./item-meta.js";
+import {BESTIARY_FILTER_OPTIONS, emptyBestiaryFilters, habitatFilterOptions, hasBestiaryFilters} from "./bestiary-meta.js";
+import {SPELL_FILTER_OPTIONS, emptySpellFilters, hasSpellFilters} from "./spell-meta.js";
+import {ITEM_FILTER_OPTIONS, emptyItemFilters, hasItemFilters} from "./item-meta.js";
 import {
 	defaultListSort,
 	navSupportsBadgeSort,
@@ -22,6 +22,7 @@ import {renderEncounterComposer} from "./encounter-view.js";
 import {renderDprTool} from "./dpr-view.js";
 import {renderEncounterSize} from "./encounter-size-view.js";
 import {renderRandomTool} from "./random-view.js";
+import {renderDungeonTool} from "./dungeon-view.js";
 import {renderSimTool, stopSimTimer} from "./sim-view.js";
 import {renderDmScreen} from "./dm-screen-view.js";
 import {getDmScreenBoard} from "./dm-screen-store.js";
@@ -36,6 +37,9 @@ import {createQuickNote, listQuickNotes} from "./quick-note-store.js";
 import {renderMapTool, teardownMapView} from "./map-view.js";
 import {renderReferenceMaps} from "./map-reference-view.js";
 import {renderCreatureTraits} from "./creature-traits-view.js";
+
+const LIST_WINDOW_MIN = 80;
+const LIST_WINDOW_OVERSCAN = 8;
 
 const BADGE_SORT_ICON = {
 	bestiary: "swords",
@@ -193,6 +197,14 @@ export class FiveEToolsLibraryView extends ItemView {
 		this._closeFilterMenus = () => closeLibraryFilterMenus(this.filterEl);
 		this.contentEl.addEventListener("click", this._closeFilterMenus);
 		this.listEl = this.listColEl.createDiv({cls: "fiveetools-library__list"});
+		this._onListScroll = () => {
+			if (!this._windowed || this._winScroll) return;
+			this._winScroll = window.requestAnimationFrame(() => {
+				this._winScroll = 0;
+				this.paintListWindow();
+			});
+		};
+		this.listEl.addEventListener("scroll", this._onListScroll);
 		this._onListArrow = (evt) => this.onListArrow(evt);
 		this.contentEl.addEventListener("keydown", this._onListArrow);
 		this.readerEl = this.contentEl.createDiv({cls: "fiveetools-library__reader fiveetools-view"});
@@ -379,8 +391,12 @@ export class FiveEToolsLibraryView extends ItemView {
 		const list = this.listEl;
 		if (top == null || !list) return;
 		list.scrollTop = top;
+		this.paintListWindow();
 		window.requestAnimationFrame(() => {
-			if (this.listEl && this._keepListScroll === top) this.listEl.scrollTop = top;
+			if (this.listEl && this._keepListScroll === top) {
+				this.listEl.scrollTop = top;
+				this.paintListWindow();
+			}
 			if (this._keepListScroll === top) this._keepListScroll = null;
 		});
 	}
@@ -486,6 +502,7 @@ export class FiveEToolsLibraryView extends ItemView {
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--sim", !globalTerm && item?.tool === "sim");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--size", !globalTerm && item?.tool === "size");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--random", !globalTerm && item?.tool === "random");
+		this.listColEl?.classList.toggle("fiveetools-library__listcol--dungeon", !globalTerm && item?.tool === "dungeon");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--table", !globalTerm && item?.tool === "table");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--homebrew", !globalTerm && item?.tool === "homebrew");
 		this.listColEl?.classList.toggle("fiveetools-library__listcol--dmscreen", !globalTerm && item?.tool === "dmscreen");
@@ -516,6 +533,10 @@ export class FiveEToolsLibraryView extends ItemView {
 		if (item?.tool !== "random" && this.readerEl?.hasClass("fiveetools-random-reader")) {
 			this.readerEl.empty();
 			this.readerEl.removeClass("fiveetools-random-reader");
+		}
+		if (item?.tool !== "dungeon" && this.readerEl?.hasClass("fiveetools-dungeon-reader")) {
+			this.readerEl.empty();
+			this.readerEl.removeClass("fiveetools-dungeon-reader");
 		}
 	if (item?.tool !== "table") {
 		this.plugin._tableMirrorCleanup?.();
@@ -550,6 +571,7 @@ export class FiveEToolsLibraryView extends ItemView {
 				this.paintQuickNoteRows(notes);
 				this.renderDocRows({allowEmpty: !!notes.length});
 				this.listEl.scrollTop = scrollTop;
+				this.paintListWindow();
 			});
 			return;
 		}
@@ -650,6 +672,18 @@ export class FiveEToolsLibraryView extends ItemView {
 			this.searchRowEl.style.display = "none";
 			if (this.filterEl) this.filterEl.style.display = "none";
 			void this.openRandom(this.plugin._randomSession || {}, listToken);
+			this.docs = [];
+			return;
+		}
+
+		if (item?.tool === "dungeon") {
+			this.searchRowEl.style.display = "none";
+			if (this.filterEl) this.filterEl.style.display = "none";
+			renderDungeonTool(this.listEl, this.readerEl, {
+				plugin: this.plugin,
+				session: this.plugin._dungeonSession || {},
+				onSessionChange: (next) => { this.plugin._dungeonSession = next; },
+			});
 			this.docs = [];
 			return;
 		}
@@ -850,12 +884,19 @@ export class FiveEToolsLibraryView extends ItemView {
 		});
 		if (navSupportsBadgeSort(item?.id)) {
 			const sort = this.listSortForNav(item.id);
-			docs = sortLibraryDocs(docs, {key: sort.key, dir: sort.dir, kind: item.id});
+			const term = String(this.query || "").trim();
+			const faceted = (item.id === "bestiary" && hasBestiaryFilters(this.bestiaryFilters))
+				|| (item.id === "spell" && hasSpellFilters(this.spellFilters))
+				|| (item.id === "item" && hasItemFilters(this.itemFilters));
+			if ((term.length >= 2 && !faceted) || sort.key !== "name" || sort.dir !== "asc") {
+				docs = sortLibraryDocs(docs, {key: sort.key, dir: sort.dir, kind: item.id});
+			}
 		}
 		this.docs = docs;
 
 		this.renderDocRows();
 		this.listEl.scrollTop = scrollTop;
+		this.paintListWindow();
 	}
 
 	paintNavFilters () {
@@ -936,6 +977,12 @@ export class FiveEToolsLibraryView extends ItemView {
 	}
 
 	renderDocRows ({allowEmpty = false} = {}) {
+		this._windowed = false;
+		this._winStart = -1;
+		this._winEnd = -1;
+		this._spacerTop = null;
+		this._spacerBottom = null;
+		this._winLaidOut = false;
 		if (!this.docs.length) {
 			if (!allowEmpty) {
 				this.listEl.createEl("div", {cls: "fiveetools-modal__empty", text: "No entries."});
@@ -947,18 +994,101 @@ export class FiveEToolsLibraryView extends ItemView {
 			return;
 		}
 
-		for (const doc of this.docs) {
-			const active = this.selectedDoc && this.selectedDoc.u === doc.u && this.selectedDoc.s === doc.s;
-			const row = this.listEl.createEl("button", {
-				cls: `fiveetools-library__row${active ? " is-selected" : ""}`,
+		const mixed = !!this.listEl.querySelector(".fiveetools-library__row--note");
+		if (!mixed && this.docs.length > LIST_WINDOW_MIN) {
+			this._windowed = true;
+			this._spacerTop = this.listEl.createDiv({cls: "fiveetools-library__spacer"});
+			this._spacerBottom = this.listEl.createDiv({cls: "fiveetools-library__spacer"});
+			this._spacerBottom.style.height = `${this.docs.length * this.libraryRowHeight()}px`;
+			return;
+		}
+
+		for (const doc of this.docs) this.createLibraryRow(doc);
+	}
+
+	createLibraryRow (doc) {
+		const active = this.selectedDoc
+			&& this.selectedDoc.u === doc.u
+			&& this.selectedDoc.s === doc.s
+			&& this.selectedDoc.n === doc.n;
+		const row = this.listEl.createEl("button", {
+			cls: `fiveetools-library__row${active ? " is-selected" : ""}`,
+		});
+		row.setAttr("data-u", doc?.u ?? "");
+		row.setAttr("data-s", doc?.s ?? "");
+		row.setAttr("data-n", doc?.n ?? "");
+		paintLibraryRow(row, doc);
+		row.addEventListener("mousedown", (evt) => {
+			if (evt.button !== 0) return;
+			evt.preventDefault();
+			this._keepListScroll = this.listEl?.scrollTop || 0;
+		});
+		row.addEventListener("click", () => this.navigateToDoc(doc));
+		return row;
+	}
+
+	libraryRowHeight () {
+		if (this._rowHeight) return this._rowHeight;
+		const probe = this.createLibraryRow({n: "Name", sA: "SRC", cf: "other"});
+		const height = probe.offsetHeight;
+		probe.remove();
+		if (height > 0) this._rowHeight = height;
+		return height > 0 ? height : 56;
+	}
+
+	paintListWindow () {
+		if (!this._windowed || !this.listEl || !this._spacerTop || !this._spacerBottom) return;
+		const count = this.docs?.length || 0;
+		if (!count) return;
+		const rowH = this.libraryRowHeight();
+		if (!this.listEl.clientHeight && !this._winLaidOut) {
+			this._winLaidOut = true;
+			window.requestAnimationFrame(() => {
+				if (!this._windowed) return;
+				this._winStart = -1;
+				this.paintListWindow();
 			});
-			paintLibraryRow(row, doc);
-			row.addEventListener("mousedown", (evt) => {
-				if (evt.button !== 0) return;
-				evt.preventDefault();
-				this._keepListScroll = this.listEl?.scrollTop || 0;
-			});
-			row.addEventListener("click", () => this.navigateToDoc(doc));
+		}
+		const viewH = this.listEl.clientHeight || rowH * 12;
+		let start = Math.floor(this.listEl.scrollTop / rowH) - LIST_WINDOW_OVERSCAN;
+		if (start < 0) start = 0;
+		let end = start + Math.ceil(viewH / rowH) + LIST_WINDOW_OVERSCAN * 2;
+		if (end > count) end = count;
+		if (start > end) start = end;
+		if (start === this._winStart && end === this._winEnd) return;
+
+		const stale = [...this.listEl.querySelectorAll(":scope > .fiveetools-library__row")];
+		this._spacerTop.style.height = `${start * rowH}px`;
+		this._spacerBottom.style.height = `${(count - start) * rowH}px`;
+		for (let i = start; i < end; i++) {
+			const row = this.createLibraryRow(this.docs[i]);
+			this._spacerBottom.before(row);
+		}
+		for (const row of stale) row.remove();
+		this._spacerBottom.style.height = `${(count - end) * rowH}px`;
+		this._winStart = start;
+		this._winEnd = end;
+	}
+
+	scrollLibraryDocIntoView (index) {
+		if (!this.listEl) return;
+		if (!this._windowed) {
+			const rows = [...this.listEl.querySelectorAll(":scope > .fiveetools-library__row:not(.fiveetools-library__row--note)")];
+			rows[index]?.scrollIntoView({block: "nearest"});
+			return;
+		}
+		const rowH = this.libraryRowHeight();
+		const top = index * rowH;
+		const view = this.listEl.clientHeight || rowH;
+		const scroll = this.listEl.scrollTop;
+		let next = scroll;
+		if (top < scroll) next = top;
+		else if (top + rowH > scroll + view) next = Math.max(0, top + rowH - view);
+		const visible = index >= this._winStart && index < this._winEnd;
+		if (next !== scroll) this.listEl.scrollTop = next;
+		if (!visible || next !== scroll) {
+			this._winStart = -1;
+			this.paintListWindow();
 		}
 	}
 
@@ -971,6 +1101,17 @@ export class FiveEToolsLibraryView extends ItemView {
 		const focused = evt.target?.closest?.(selector);
 		const root = focused?.parentElement || this.listEl;
 		const rows = [...(root?.querySelectorAll(selector) || [])];
+		if (this._windowed && this.docs?.length && (root === this.listEl || !focused)) {
+			evt.preventDefault();
+			const current = this.docs.findIndex(it => it.u === this.selectedDoc?.u && it.s === this.selectedDoc?.s && it.n === this.selectedDoc?.n);
+			let next = current;
+			if (evt.key === "ArrowDown") next = current < 0 ? 0 : Math.min(this.docs.length - 1, current + 1);
+			else next = current < 0 ? this.docs.length - 1 : Math.max(0, current - 1);
+			if (next === current || !this.docs[next]) return;
+			this.scrollLibraryDocIntoView(next);
+			void this.openDoc(this.docs[next]);
+			return;
+		}
 		if (!rows.length) return;
 		evt.preventDefault();
 		const current = rows.findIndex(row => row.classList.contains("is-selected"));
@@ -989,12 +1130,15 @@ export class FiveEToolsLibraryView extends ItemView {
 		closeEmbeddedNote(this.plugin);
 		this.selectedDoc = doc;
 		this.leaf.tabHeaderInnerTitleEl?.setText?.(doc.n || "5etools library");
-		this.listEl.querySelectorAll(".fiveetools-library__row").forEach(el => el.classList.remove("is-selected"));
-		const idx = this.docs.findIndex(it => it.u === doc.u && it.s === doc.s && it.n === doc.n);
-		if (idx >= 0) {
-			const entityRows = [...this.listEl.querySelectorAll(".fiveetools-library__row:not(.fiveetools-library__row--note)")];
-			entityRows[idx]?.classList.add("is-selected");
-		}
+		const u = String(doc?.u ?? "");
+		const s = String(doc?.s ?? "");
+		const n = String(doc?.n ?? "");
+		this.listEl?.querySelectorAll(".fiveetools-library__row").forEach(el => {
+			const on = el.getAttribute("data-u") === u
+				&& el.getAttribute("data-s") === s
+				&& el.getAttribute("data-n") === n;
+			el.classList.toggle("is-selected", on);
+		});
 		await this.openEntityPanel(doc);
 	}
 
@@ -1044,6 +1188,7 @@ function clearListToolClasses (el) {
 		"fiveetools-sim",
 		"fiveetools-size",
 		"fiveetools-random",
+		"fiveetools-dungeon",
 		"fiveetools-dmscreen",
 		"fiveetools-homebrew",
 		"fiveetools-campaign",

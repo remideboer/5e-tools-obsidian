@@ -356,6 +356,21 @@ a.fiveetools-inline-link {
 	overflow: hidden;
 }
 
+.fiveetools-library__list > .fiveetools-library__row {
+	box-sizing: border-box;
+	height: calc(1.3em + 37px);
+	min-height: calc(1.3em + 37px);
+	margin: 0;
+	flex: none;
+}
+
+.fiveetools-library__spacer {
+	width: 100%;
+	margin: 0;
+	padding: 0;
+	flex: none;
+}
+
 .fiveetools-library__row-top {
 	display: flex;
 	align-items: baseline;
@@ -1181,6 +1196,7 @@ a.fiveetools-inline-link {
 .fiveetools-library__listcol--sim,
 .fiveetools-library__listcol--size,
 .fiveetools-library__listcol--random,
+.fiveetools-library__listcol--dungeon,
 .fiveetools-library__listcol--table {
 	width: 320px;
 	min-width: 0;
@@ -3234,6 +3250,122 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 .fiveetools-library__reader.fiveetools-random-reader {
 	overflow: auto;
 	padding: 8px 10px;
+}
+
+.fiveetools-dungeon .fiveetools-size__field input {
+	width: 100%;
+}
+
+.fiveetools-dungeon__actions {
+	display: flex;
+	gap: 8px;
+}
+
+.fiveetools-library__reader.fiveetools-dungeon-reader {
+	display: flex;
+	flex-direction: column;
+	overflow: auto;
+	padding: 12px;
+	min-height: 0;
+}
+
+.fiveetools-dungeon__page {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.fiveetools-dungeon__svg {
+	width: 100%;
+	height: auto;
+	max-width: 100%;
+	display: block;
+}
+
+.fiveetools-dungeon__tags {
+	display: flex;
+	flex-flow: row wrap;
+	gap: 4px;
+	margin: 0 0 8px;
+}
+
+.fiveetools-dungeon__tag {
+	border: 1px solid var(--background-modifier-border);
+	background: transparent;
+	color: var(--text-normal);
+	border-radius: 4px;
+	padding: 2px 7px;
+	cursor: pointer;
+}
+
+.fiveetools-dungeon__tag.is-on {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: var(--interactive-accent);
+}
+
+.fiveetools-dungeon__sheet {
+	fill: #f4efe4;
+}
+
+.fiveetools-dungeon__floor {
+	fill: #efe6d6;
+}
+
+.fiveetools-dungeon__grid {
+	stroke: #d5cbb8;
+	stroke-width: 0.6;
+	fill: none;
+}
+
+.fiveetools-dungeon__wall,
+.fiveetools-dungeon__stub {
+	stroke: #1c1915;
+	stroke-width: 1.6;
+	fill: none;
+}
+
+.fiveetools-dungeon__fringe {
+	stroke: #1c1915;
+	stroke-width: 0.8;
+	fill: none;
+}
+
+.fiveetools-dungeon__stairs {
+	stroke: #6b6256;
+	stroke-width: 1.4;
+	fill: none;
+}
+
+.fiveetools-dungeon__title {
+	fill: #1c1915;
+	font-size: 24px;
+	font-family: Palatino, Georgia, serif;
+}
+
+.fiveetools-dungeon__story {
+	fill: #2a241c;
+	font-size: 13px;
+	font-style: italic;
+	font-family: Palatino, Georgia, serif;
+}
+
+.fiveetools-dungeon__number {
+	fill: #1c1915;
+	font-size: 15px;
+	font-weight: 700;
+	font-family: Palatino, Georgia, serif;
+}
+
+.fiveetools-dungeon__note {
+	fill: #f7f3ea;
+	stroke: #1c1915;
+	stroke-width: 1;
+}
+
+.fiveetools-dungeon__note-text {
+	fill: #1c1915;
+	font-size: 11px;
+	font-family: Palatino, Georgia, serif;
 }
 
 .fiveetools-random__die {

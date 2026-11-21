@@ -47,6 +47,7 @@ const CATEGORY_ALIAS = {
 let loadedRoot = "";
 let searchIndex = null;
 let homebrewDocIds = new Set();
+let categoryLists = new Map();
 
 export async function ensureSearchIndex (plugin) {
 	const root = pluginVaultDir(plugin);
@@ -69,12 +70,15 @@ export async function ensureSearchIndex (plugin) {
 
 	const raw = await readPluginJson(plugin, "search", "index.json");
 	const docs = decompressIndex(raw);
+	categoryLists = new Map();
 	for (const doc of docs) {
 		if (!doc || doc.n == null) continue;
 		doc.cf = Parser.pageCategoryToFull(doc.c);
 		doc.sA ||= doc.s ? Parser.sourceJsonToAbv(doc.s) : null;
 		index.addDoc(doc);
+		pushCategoryDoc(doc);
 	}
+	sortCategoryLists();
 
 	searchIndex = index;
 	loadedRoot = root;
@@ -109,6 +113,7 @@ export function indexHomebrewDocs () {
 	const brew = getBrewJson();
 	const nextIds = new Set();
 	const docs = [];
+	const touched = new Set();
 	for (const type of HOMEBREW_TYPES) {
 		for (const ent of brew[type.prop] || []) {
 			if (!ent?.name) continue;
@@ -116,14 +121,18 @@ export function indexHomebrewDocs () {
 			nextIds.add(doc.id);
 			if (searchIndex.documentStore.hasDoc(doc.id)) searchIndex.updateDoc(doc);
 			else searchIndex.addDoc(doc);
+			touched.add(upsertCategoryDoc(doc));
 			docs.push(doc);
 		}
 	}
 	for (const id of homebrewDocIds) {
 		if (nextIds.has(id)) continue;
+		const existing = searchIndex.documentStore.getDoc(id);
+		if (existing) touched.add(removeCategoryDoc(existing));
 		if (searchIndex.documentStore.hasDoc(id)) searchIndex.removeDocByRef(id);
 	}
 	homebrewDocIds = nextIds;
+	sortCategoryLists(touched);
 	return docs;
 }
 
@@ -159,6 +168,73 @@ function expandCategory (category) {
 	const key = String(category || "").toLowerCase().replace(/s$/, "");
 	if (CATEGORY_ALIAS[key]) return CATEGORY_ALIAS[key].map(it => it.toLowerCase());
 	return [key];
+}
+
+function categoryKey (doc) {
+	return String(doc?.cf || "").toLowerCase();
+}
+
+function pushCategoryDoc (doc) {
+	const key = categoryKey(doc);
+	let list = categoryLists.get(key);
+	if (!list) {
+		list = [];
+		categoryLists.set(key, list);
+	}
+	list.push(doc);
+}
+
+function upsertCategoryDoc (doc) {
+	const key = categoryKey(doc);
+	let list = categoryLists.get(key);
+	if (!list) {
+		list = [];
+		categoryLists.set(key, list);
+	}
+	const ix = list.findIndex(it => it.id === doc.id);
+	if (ix >= 0) list[ix] = doc;
+	else list.push(doc);
+	return key;
+}
+
+function removeCategoryDoc (doc) {
+	const key = categoryKey(doc);
+	const list = categoryLists.get(key);
+	if (!list) return key;
+	const ix = list.findIndex(it => it.id === doc.id);
+	if (ix >= 0) list.splice(ix, 1);
+	return key;
+}
+
+function sortCategoryLists (keys) {
+	const names = keys || categoryLists.keys();
+	for (const key of names) categoryLists.get(key)?.sort(compareDocsByName);
+}
+
+function compareDocsByName (a, b) {
+	const byName = String(a?.n || "").localeCompare(String(b?.n || ""));
+	if (byName) return byName;
+	return String(a?.sA || a?.s || "").localeCompare(String(b?.sA || b?.s || ""));
+}
+
+function docsForCategories (cats) {
+	if (!cats.size) {
+		const all = [];
+		for (const list of categoryLists.values()) all.push(...list);
+		all.sort(compareDocsByName);
+		return all;
+	}
+	if (cats.size === 1) {
+		const key = cats.values().next().value;
+		return (categoryLists.get(key) || []).slice();
+	}
+	const all = [];
+	for (const key of cats) {
+		const list = categoryLists.get(key);
+		if (list?.length) all.push(...list);
+	}
+	all.sort(compareDocsByName);
+	return all;
 }
 
 function sourcePriority (doc) {
@@ -292,17 +368,11 @@ export function listEntities ({
 		const searchLimit = capped ? Math.max(limit, 400) : Number.MAX_SAFE_INTEGER;
 		docs = searchEntities(term, {categoriesExact, limit: searchLimit});
 	} else {
-		docs = Object.values(searchIndex.documentStore.docs)
-			.filter(doc => doc && (!cats.size || cats.has(String(doc.cf || "").toLowerCase())));
+		docs = docsForCategories(cats);
 		if (term.length >= 2) {
 			const needle = term.toLowerCase();
 			docs = docs.filter(doc => String(doc.n || "").toLowerCase().includes(needle));
 		}
-		docs.sort((a, b) => {
-			const byName = String(a.n || "").localeCompare(String(b.n || ""));
-			if (byName) return byName;
-			return sourcePriority(a) - sourcePriority(b);
-		});
 	}
 	if (hasBestiaryFilters(bestiaryFilters)) docs = docs.filter(doc => docMatchesBestiaryFilters(doc, bestiaryFilters));
 	if (hasSpellFilters(spellFilters)) docs = docs.filter(doc => docMatchesSpellFilters(doc, spellFilters));

@@ -97,6 +97,7 @@ fs.writeFileSync(path.join(outDir, "package.json"), `${JSON.stringify({
 
 copyBundledData();
 writeFilteredSearchIndex();
+writeLibraryMeta();
 installToDevVaults();
 
 console.log(`Wrote ${outDir}`);
@@ -218,6 +219,243 @@ function decompressIndex (indexGroup) {
 			});
 	});
 	return index || [];
+}
+
+function writeLibraryMeta () {
+	const dir = path.join(outDir, "data", "generated");
+	fs.mkdirSync(dir, {recursive: true});
+	const creatures = buildBestiaryMeta();
+	const spells = buildSpellMeta();
+	const items = buildItemMeta();
+	fs.writeFileSync(path.join(dir, "gendata-bestiary-meta.json"), JSON.stringify(creatures));
+	fs.writeFileSync(path.join(dir, "gendata-spell-meta.json"), JSON.stringify(spells));
+	fs.writeFileSync(path.join(dir, "gendata-item-meta.json"), JSON.stringify(items));
+	console.log(`Library meta: ${Object.keys(creatures).length} creatures, ${Object.keys(spells).length} spells, ${Object.keys(items).length} items`);
+}
+
+function buildBestiaryMeta () {
+	const files = new Set();
+	const indexPath = path.join(root, "data", "bestiary", "index.json");
+	if (fs.existsSync(indexPath)) {
+		for (const file of Object.values(readJson(indexPath) || {})) {
+			if (typeof file === "string" && file && !file.includes("..")) files.add(file);
+		}
+	}
+	files.add("bestiary-tov.json");
+	const map = new Map();
+	for (const file of files) {
+		const full = path.join(root, "data", "bestiary", file);
+		if (!fs.existsSync(full)) continue;
+		const json = readJson(full);
+		for (const ent of json?.monster || []) {
+			if (!ent?.name) continue;
+			map.set(metaKey(ent.name, ent.source || ""), monsterMetaFromEnt(ent));
+		}
+	}
+	for (const meta of map.values()) inheritMonsterMeta(meta, map);
+	const out = {};
+	for (const [key, meta] of map) {
+		out[key] = {
+			cr: meta.cr || "0",
+			types: meta.types || [],
+			sizes: meta.sizes || [],
+			alignments: meta.alignments || [],
+			environments: meta.environments || [],
+			hp: meta.hp ?? null,
+			ac: meta.ac ?? null,
+		};
+	}
+	return out;
+}
+
+function buildSpellMeta () {
+	const indexPath = path.join(root, "data", "spells", "index.json");
+	if (!fs.existsSync(indexPath)) return {};
+	const sourcesPath = path.join(root, "data", "spells", "sources.json");
+	const sources = fs.existsSync(sourcesPath) ? readJson(sourcesPath) || {} : {};
+	const out = {};
+	for (const file of Object.values(readJson(indexPath) || {})) {
+		if (typeof file !== "string" || !file || file.includes("..")) continue;
+		const full = path.join(root, "data", "spells", file);
+		if (!fs.existsSync(full)) continue;
+		const json = readJson(full);
+		for (const ent of json?.spell || []) {
+			if (!ent?.name) continue;
+			const source = ent.source || "";
+			const fromList = classesFromSources(sources, source, ent.name);
+			const fromEnt = (ent.classes?.fromClassList || []).map(it => it?.name).filter(Boolean);
+			out[metaKey(ent.name, source)] = {
+				level: ent.level == null ? null : Number(ent.level),
+				classes: uniqueNames([...fromList, ...fromEnt]),
+			};
+		}
+	}
+	return out;
+}
+
+function buildItemMeta () {
+	const out = {};
+	const add = (ent) => {
+		if (!ent?.name) return;
+		out[metaKey(ent.name, ent.source || "")] = {
+			rarity: String(ent.rarity || ent.inherits?.rarity || "").trim(),
+			types: itemTypeKeys(ent),
+		};
+	};
+	for (const file of ["items.json", "items-base.json"]) {
+		const full = path.join(root, "data", file);
+		if (!fs.existsSync(full)) continue;
+		const json = readJson(full) || {};
+		for (const ent of [...(json.item || []), ...(json.baseitem || []), ...(json.itemGroup || [])]) add(ent);
+	}
+	const variantsPath = path.join(root, "data", "magicvariants.json");
+	if (fs.existsSync(variantsPath)) {
+		const variants = readJson(variantsPath);
+		for (const ent of variants?.magicvariant || []) {
+			if (!ent?.name) continue;
+			add({
+				...ent,
+				rarity: ent.inherits?.rarity || ent.rarity || "",
+				type: ent.inherits?.type || ent.type,
+				wondrous: ent.inherits?.wondrous ?? ent.wondrous,
+			});
+		}
+	}
+	return out;
+}
+
+function readJson (file) {
+	try {
+		return JSON.parse(fs.readFileSync(file, "utf8"));
+	} catch (_) {
+		return null;
+	}
+}
+
+function metaKey (id, source) {
+	return `${String(id || "").toLowerCase()}|${String(source || "").toLowerCase()}`;
+}
+
+function monsterMetaFromEnt (ent) {
+	return {
+		cr: String(ent?.cr?.cr ?? ent?.cr ?? ""),
+		types: monsterTypeKeys(ent),
+		sizes: sizeKeys(ent),
+		alignments: alignmentKeys(ent),
+		environments: environmentKeys(ent),
+		hp: hpAverage(ent),
+		ac: acPrimary(ent),
+		copy: ent?._copy?.name
+			? {name: ent._copy.name, source: ent._copy.source || ent.source}
+			: null,
+	};
+}
+
+function inheritMonsterMeta (meta, map, depth = 0) {
+	if (!meta || depth > 6) return meta;
+	if (
+		meta.cr && meta.types.length && meta.sizes.length && meta.alignments.length
+		&& (meta.environments || []).length
+		&& meta.hp != null && meta.ac != null
+	) return meta;
+	if (!meta.copy) {
+		if (!meta.cr) meta.cr = "0";
+		if (!meta.environments) meta.environments = [];
+		return meta;
+	}
+	const parent = map.get(metaKey(meta.copy.name, meta.copy.source));
+	if (!parent || parent === meta) {
+		if (!meta.cr) meta.cr = "0";
+		if (!meta.environments) meta.environments = [];
+		return meta;
+	}
+	inheritMonsterMeta(parent, map, depth + 1);
+	if (!meta.cr) meta.cr = parent.cr;
+	if (!meta.types.length) meta.types = [...parent.types];
+	if (!meta.sizes.length) meta.sizes = [...parent.sizes];
+	if (!meta.alignments.length) meta.alignments = [...parent.alignments];
+	if (!(meta.environments || []).length) meta.environments = [...(parent.environments || [])];
+	if (meta.hp == null) meta.hp = parent.hp;
+	if (meta.ac == null) meta.ac = parent.ac;
+	if (!meta.cr) meta.cr = "0";
+	return meta;
+}
+
+function environmentKeys (ent) {
+	if (!Array.isArray(ent?.environment)) return [];
+	return ent.environment.map(it => String(it || "").trim()).filter(Boolean);
+}
+
+function hpAverage (ent) {
+	const hp = ent?.hp;
+	if (hp == null) return null;
+	if (typeof hp === "number" && Number.isFinite(hp)) return hp;
+	const avg = Number(hp.average);
+	return Number.isFinite(avg) ? avg : null;
+}
+
+function acPrimary (ent) {
+	const ac = ent?.ac;
+	if (ac == null) return null;
+	if (typeof ac === "number" && Number.isFinite(ac)) return ac;
+	if (!Array.isArray(ac) || !ac.length) return null;
+	const first = ac[0];
+	if (typeof first === "number" && Number.isFinite(first)) return first;
+	const n = Number(first?.ac);
+	return Number.isFinite(n) ? n : null;
+}
+
+function monsterTypeKeys (ent) {
+	const t = ent?.type;
+	if (!t) return [];
+	if (typeof t === "string") return [t.toLowerCase()];
+	if (typeof t.type === "string") return [t.type.toLowerCase()];
+	return [];
+}
+
+function sizeKeys (ent) {
+	if (Array.isArray(ent?.size)) return ent.size.map(it => String(it));
+	if (ent?.size) return [String(ent.size)];
+	return [];
+}
+
+function alignmentKeys (ent) {
+	const raw = ent?.alignment;
+	if (!raw) return ["U"];
+	if (!Array.isArray(raw)) return ["U"];
+	if (raw.some(it => it && typeof it === "object")) return ["A"];
+	const letters = raw.filter(it => typeof it === "string").join("");
+	return [letters || "U"];
+}
+
+function classesFromSources (sources, source, name) {
+	const bySource = sources?.[source] || sources?.[String(source || "").toUpperCase()];
+	const entry = bySource?.[name];
+	if (!entry?.class?.length) return [];
+	return entry.class.map(it => it?.name).filter(Boolean);
+}
+
+function uniqueNames (names) {
+	const seen = new Set();
+	const out = [];
+	for (const name of names) {
+		const key = String(name).toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(name);
+	}
+	return out;
+}
+
+function itemTypeKeys (ent) {
+	const out = [];
+	const raw = ent?.type || ent?.inherits?.type;
+	if (raw) {
+		const abv = String(raw).split("|")[0].trim();
+		if (abv) out.push(abv);
+	}
+	if (ent?.wondrous || ent?.inherits?.wondrous) out.push("W");
+	return out;
 }
 
 function installToDevVaults () {
