@@ -677,6 +677,7 @@ export class FiveEToolsLibraryView extends ItemView {
 			this.searchRowEl.style.display = "none";
 			if (this.filterEl) this.filterEl.style.display = "none";
 			renderDemographics(this.listEl, this.readerEl, {
+				plugin: this.plugin,
 				session: this.plugin._demographicsSession || {},
 				onSessionChange: (next) => { this.plugin._demographicsSession = next; },
 			});

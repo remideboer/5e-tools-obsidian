@@ -3251,6 +3251,128 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 	margin-top: 6px;
 }
 
+.fiveetools-demographics__result {
+	position: relative;
+}
+
+.fiveetools-demographics__sheet h4 {
+	margin: 14px 0 4px;
+	font-size: 1em;
+}
+
+.fiveetools-demographics__list {
+	margin: 0 0 8px;
+	padding-left: 1.1em;
+}
+
+.fiveetools-demographics__cast {
+	width: 100%;
+	table-layout: fixed;
+	border-collapse: collapse;
+	margin: 8px 0 12px;
+}
+
+.fiveetools-demographics__cast th,
+.fiveetools-demographics__cast td {
+	width: 33.33%;
+	vertical-align: top;
+	text-align: left;
+	white-space: normal;
+	border: 1px solid var(--background-modifier-border);
+	padding: 4px 8px;
+}
+
+.fiveetools-demographics__cast th {
+	background: var(--background-secondary);
+}
+
+.fiveetools-demographics__peoplehead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.fiveetools-demographics__add {
+	flex: 0 0 auto;
+	margin: 0;
+}
+
+button.fiveetools-demographics__tip {
+	display: inline;
+	box-sizing: border-box;
+	max-width: 100%;
+	background: none;
+	border: none;
+	box-shadow: none;
+	color: var(--text-normal);
+	font: inherit;
+	line-height: inherit;
+	text-align: left;
+	margin: 0;
+	padding: 0;
+	cursor: help;
+	white-space: normal;
+	text-decoration: underline dotted;
+	text-underline-offset: 2px;
+}
+
+button.fiveetools-demographics__tip:hover {
+	background: none;
+	border: none;
+	color: var(--text-normal);
+}
+
+button.fiveetools-demographics__row {
+	display: block;
+	width: 100%;
+	margin: 0 0 8px;
+}
+
+button.fiveetools-demographics__city {
+	background: none;
+	border: none;
+	box-shadow: none;
+	color: var(--text-normal);
+	font: inherit;
+	line-height: inherit;
+	margin: 0;
+	padding: 0;
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+button.fiveetools-demographics__city:hover {
+	background: none;
+	border: none;
+	color: var(--text-accent);
+}
+
+.fiveetools-demographics__pop {
+	position: absolute;
+	z-index: 5;
+	max-width: 100%;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 4px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: 13px;
+	line-height: 1.35;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+	pointer-events: none;
+}
+
+.fiveetools-demographics__pop p {
+	margin: 0 0 4px;
+}
+
+.fiveetools-demographics__pop p:last-child {
+	margin-bottom: 0;
+}
+
 .fiveetools-demographics__trades {
 	display: flex;
 	flex-wrap: wrap;
