@@ -219,7 +219,7 @@ export function generateDungeon (seed, options = "medium") {
 	});
 
 	let misses = 0;
-	while (rooms.length < target && misses < target * 8) {
+	while (properRooms(rooms) < target && misses < target * 12) {
 		const parent = pickParent(rooms, rng);
 		const added = grow(parent, rooms, doors, rng, order);
 		if (added) misses = 0;
@@ -246,6 +246,7 @@ export function generateDungeon (seed, options = "medium") {
 		tags,
 		title: prose.title,
 		story: prose.story,
+		built: prose.built,
 		rooms: rooms.map(room => ({
 			id: room.id,
 			x: room.x,
@@ -259,6 +260,10 @@ export function generateDungeon (seed, options = "medium") {
 		stairs,
 		notes,
 	};
+}
+
+function properRooms (rooms) {
+	return rooms.filter(room => room.w > 1 && room.h > 1).length;
 }
 
 function grow (parent, rooms, doors, rng, order) {
@@ -284,8 +289,9 @@ function grow (parent, rooms, doors, rng, order) {
 		const side = shuffle([left, right, face], rng)[0];
 		placed = placeSpecs(parent, rooms, oneSide(parent, side, rng));
 	}
-	for (const rect of placed) addChild(parent, rect, rooms, doors);
-	return placed.length;
+	let added = 0;
+	for (const rect of placed) if (addChild(parent, rect, rooms, doors)) added++;
+	return added;
 }
 
 function symPair (parent, left, right, rng, different) {
@@ -324,14 +330,13 @@ function placeSpecs (parent, rooms, specs) {
 
 function tryPlace (parent, rooms, spec, extra) {
 	const rect = rectOn(parent, spec.side, spec.w, spec.h, spec.shift);
-	for (const other of rooms) {
-		if (overlaps(rect, other)) return null;
+	const gap = gapBetween(parent, rect);
+	if (!gap) return null;
+	for (const other of rooms.concat(extra)) {
+		if (other === parent) continue;
+		if (tooClose(rect, other)) return null;
 	}
-	for (const other of extra) {
-		if (overlaps(rect, other)) return null;
-	}
-	const span = sharedSpan(parent, rect);
-	if (!span || span.len < 1) return null;
+	if (gapBlocked(gap, rooms.concat(extra), new Set([parent.id]))) return null;
 	return {...rect, entrance: OPP[spec.side]};
 }
 
@@ -345,10 +350,39 @@ function addChild (parent, rect, rooms, doors) {
 		entrance: rect.entrance,
 		children: 0,
 	};
+	const gap = gapBetween(parent, room);
 	rooms.push(room);
+	if (!gap || gapBlocked(gap, rooms, new Set([parent.id, room.id]))) {
+		rooms.pop();
+		return false;
+	}
 	parent.children++;
-	const span = sharedSpan(parent, room);
-	doors.push({...doorGap(span), kind: "door", a: parent.id, b: room.id});
+	const corridor = {
+		id: rooms.length,
+		x: gap.x,
+		y: gap.y,
+		w: gap.w,
+		h: gap.h,
+		entrance: gap.h === 1 ? "n" : "w",
+		children: 0,
+	};
+	rooms.push(corridor);
+	linkDoor(parent, corridor, doors);
+	linkDoor(room, corridor, doors);
+	return true;
+}
+
+function gapBlocked (gap, rooms, allow) {
+	return rooms.some(other => {
+		if (other.id != null && allow.has(other.id) && other.w > 1 && other.h > 1) return false;
+		return overlaps(gap, other) || sharedSpan(gap, other);
+	});
+}
+
+function linkDoor (a, b, doors) {
+	const span = sharedSpan(a, b);
+	if (!span) return;
+	doors.push({...doorGap(span), kind: "door", a: a.id, b: b.id});
 }
 
 function addLoops (rooms, doors, rng, order) {
@@ -385,7 +419,7 @@ function addCorridors (rooms, doors, rng, target, order) {
 	for (const gap of shuffle(pairs, rng)) {
 		if (added >= cap || rooms.length >= target + cap) break;
 		if (rng() > chance) continue;
-		if (rooms.some(room => overlaps(gap, room))) continue;
+		if (gapBlocked(gap, rooms, new Set([gap.a, gap.b]))) continue;
 		const room = {
 			id: rooms.length,
 			x: gap.x,
@@ -459,10 +493,38 @@ function shiftsFor (parent, side, along) {
 }
 
 function rectOn (parent, side, w, h, shift) {
-	if (side === "n") return {x: parent.x + shift, y: parent.y - h, w, h};
-	if (side === "s") return {x: parent.x + shift, y: parent.y + parent.h, w, h};
-	if (side === "e") return {x: parent.x + parent.w, y: parent.y + shift, w, h};
-	return {x: parent.x - w, y: parent.y + shift, w, h};
+	if (side === "n") return {x: parent.x + shift, y: parent.y - h - 1, w, h};
+	if (side === "s") return {x: parent.x + shift, y: parent.y + parent.h + 1, w, h};
+	if (side === "e") return {x: parent.x + parent.w + 1, y: parent.y + shift, w, h};
+	return {x: parent.x - w - 1, y: parent.y + shift, w, h};
+}
+
+function gapBetween (a, b) {
+	if (a.y + a.h + 1 === b.y || b.y + b.h + 1 === a.y) {
+		const y = a.y + a.h + 1 === b.y ? a.y + a.h : b.y + b.h;
+		const x0 = Math.max(a.x, b.x);
+		const x1 = Math.min(a.x + a.w, b.x + b.w);
+		if (x1 - x0 >= 1) return {x: x0 + Math.floor((x1 - x0 - 1) / 2), y, w: 1, h: 1};
+	}
+	if (a.x + a.w + 1 === b.x || b.x + b.w + 1 === a.x) {
+		const x = a.x + a.w + 1 === b.x ? a.x + a.w : b.x + b.w;
+		const y0 = Math.max(a.y, b.y);
+		const y1 = Math.min(a.y + a.h, b.y + b.h);
+		if (y1 - y0 >= 1) return {x, y: y0 + Math.floor((y1 - y0 - 1) / 2), w: 1, h: 1};
+	}
+	return null;
+}
+
+function tooClose (a, b) {
+	const sx = separated(a.x, a.x + a.w, b.x, b.x + b.w);
+	const sy = separated(a.y, a.y + a.h, b.y, b.y + b.h);
+	return !(sx >= 1 || sy >= 1);
+}
+
+function separated (a0, a1, b0, b1) {
+	if (a1 <= b0) return b0 - a1;
+	if (b1 <= a0) return a0 - b1;
+	return -1;
 }
 
 function overlaps (a, b) {
@@ -504,16 +566,16 @@ function oneCellGap (a, b) {
 		const left = a.x + a.w + 1 === b.x ? a : b;
 		const y0 = Math.max(a.y, b.y);
 		const y1 = Math.min(a.y + a.h, b.y + b.h);
-		if (y1 - y0 >= 2) {
-			return {x: left.x + left.w, y: y0, w: 1, h: y1 - y0, a: a.id, b: b.id};
+		if (y1 - y0 >= 1) {
+			return {x: left.x + left.w, y: y0 + Math.floor((y1 - y0 - 1) / 2), w: 1, h: 1, a: a.id, b: b.id};
 		}
 	}
 	if (a.y + a.h + 1 === b.y || b.y + b.h + 1 === a.y) {
 		const top = a.y + a.h + 1 === b.y ? a : b;
 		const x0 = Math.max(a.x, b.x);
 		const x1 = Math.min(a.x + a.w, b.x + b.w);
-		if (x1 - x0 >= 2) {
-			return {x: x0, y: top.y + top.h, w: x1 - x0, h: 1, a: a.id, b: b.id};
+		if (x1 - x0 >= 1) {
+			return {x: x0 + Math.floor((x1 - x0 - 1) / 2), y: top.y + top.h, w: 1, h: 1, a: a.id, b: b.id};
 		}
 	}
 	return null;
@@ -603,6 +665,7 @@ function proseFor (rng, tags) {
 	return {
 		title: `${pick(TITLE_ADJ, rng)} ${titlePlace} of ${pick(TITLE_NAME, rng)}`,
 		story: `The ${place}, ${where}, was once ${past}. ${event} It is now ${current}.`,
+		built: place !== "barrow" && place !== "warren",
 	};
 }
 

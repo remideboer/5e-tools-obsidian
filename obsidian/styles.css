@@ -3324,6 +3324,20 @@ body.is-mobile .fiveetools-character-card__hp .fiveetools-character-card__hp-del
 	fill: none;
 }
 
+.fiveetools-dungeon__hatch {
+	fill: #d9d6d1;
+}
+
+.fiveetools-dungeon__hatch-line {
+	fill: none;
+	stroke: #1c1915;
+	stroke-width: 1.2;
+}
+
+.fiveetools-dungeon__hatch-line--gray {
+	stroke: #3a3a3a;
+}
+
 .fiveetools-dungeon__fringe {
 	stroke: #1c1915;
 	stroke-width: 0.8;

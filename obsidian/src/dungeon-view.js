@@ -183,6 +183,14 @@ export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {
 	const gx = (x) => shiftX + (x - minX) * cell;
 	const gy = (y) => padTop + (y - minY) * cell;
 	const rng = inkRng(dungeon.seed || "");
+	let hatchId = 0;
+	const hatchDrawn = [];
+	const roomPx = rooms.map(room => ({
+		x: gx(room.x) + 1,
+		y: gy(room.y) + 1,
+		w: Math.max(0, room.w * cell - 2),
+		h: Math.max(0, room.h * cell - 2),
+	}));
 	const parts = [];
 	const attr = (cls, extra) => standalone ? extra : `class="${cls}"`;
 
@@ -214,6 +222,12 @@ export function dungeonSvg (dungeon, {notes = "default", standalone = false} = {
 		for (const edge of roomEdges(room, dungeon.doors || [])) {
 			const outside = edgeIsOutside(room, edge, rooms);
 			if (!outside) {
+				parts.push(line(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
+				continue;
+			}
+			const edgeLen = Math.hypot(gx(edge.x2) - gx(edge.x1), gy(edge.y2) - gy(edge.y1));
+			if (dungeon.built && edgeLen >= cell * 1.25 && !facesNearbyRoom(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, roomPx, cell)) {
+				parts.push(hatchBand(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), edge.out, `dh-${hatchId++}`, attr, rng, hatchDrawn, roomPx));
 				parts.push(line(gx(edge.x1), gy(edge.y1), gx(edge.x2), gy(edge.y2), attr("fiveetools-dungeon__wall", `fill="none" stroke="#1c1915" stroke-width="1.6"`)));
 				continue;
 			}
@@ -312,6 +326,12 @@ function piece (edge, a, b) {
 	return {x1: edge.at, y1: a, x2: edge.at, y2: b, out: edge.out, room: edge.room};
 }
 
+function facesNearbyRoom (x1, y1, x2, y2, out, rects, cell) {
+	const mx = (x1 + x2) / 2 + out[0] * cell * 1.15;
+	const my = (y1 + y2) / 2 + out[1] * cell * 1.15;
+	return rects.some(rect => mx > rect.x && mx < rect.x + rect.w && my > rect.y && my < rect.y + rect.h);
+}
+
 function edgeIsOutside (room, edge, rooms) {
 	const mx = (edge.x1 + edge.x2) / 2;
 	const my = (edge.y1 + edge.y2) / 2;
@@ -335,6 +355,180 @@ function gridLines (room, gx, gy, attr) {
 		parts.push(line(gx(room.x) + 2, gy(y), gx(room.x + room.w) - 2, gy(y), attr("fiveetools-dungeon__grid", `fill="none" stroke="#d5cbb8" stroke-width="0.6"`)));
 	}
 	return parts.join("");
+}
+
+function hatchBand (x1, y1, x2, y2, out, id, attr, rng, drawn, roomRects) {
+	const depth = 12;
+	const dx = x2 - x1;
+	const dy = y2 - y1;
+	const len = Math.hypot(dx, dy);
+	if (len < 2) return "";
+	const ux = dx / len;
+	const uy = dy / len;
+	const corner = (u, v) => [x1 + ux * u + out[0] * v, y1 + uy * u + out[1] * v];
+	const quad = [corner(0, 0), corner(len, 0), corner(len, depth), corner(0, depth)];
+	const points = quad.map(pt => `${n(pt[0])},${n(pt[1])}`).join(" ");
+	const stripes = [`<polygon points="${points}" ${attr("fiveetools-dungeon__hatch", `fill="#d9d6d1"`)}/>`];
+	let tilt = rng() < 0.5 ? 30 : 45;
+	if (rng() < 0.5) tilt = -tilt;
+	let u = 0;
+	let guard = 0;
+	while (u < len && guard++ < 80) {
+		const rad = tilt * Math.PI / 180;
+		const slant = Math.sin(rad);
+		let restart = false;
+		for (let i = 0; i < 3; i++) {
+			const u0 = u + i * 2.6;
+			const clipped = clipUV(u0, 0.8, u0 + slant * (depth - 1.2), depth - 0.6, len, depth);
+			if (!clipped) { restart = true; break; }
+			let seg = {
+				x1: corner(clipped.u1, clipped.v1)[0],
+				y1: corner(clipped.u1, clipped.v1)[1],
+				x2: corner(clipped.u2, clipped.v2)[0],
+				y2: corner(clipped.u2, clipped.v2)[1],
+			};
+			seg = clipOutsideRooms(seg, roomRects);
+			if (!seg || segLen(seg) < 2.4) { restart = true; break; }
+			const cut = clipAgainstDrawn(seg, drawn);
+			if (!cut || segLen(cut.seg) < 2.4) { restart = true; break; }
+			const gray = i === 1;
+			const cls = gray
+				? "fiveetools-dungeon__hatch-line fiveetools-dungeon__hatch-line--gray"
+				: "fiveetools-dungeon__hatch-line";
+			const stroke = gray ? "#3a3a3a" : "#1c1915";
+			stripes.push(line(cut.seg.x1, cut.seg.y1, cut.seg.x2, cut.seg.y2, attr(cls, `fill="none" stroke="${stroke}" stroke-width="1.15"`)));
+			drawn.push(cut.seg);
+			if (cut.crossed) { restart = true; break; }
+		}
+		u += restart ? 3.4 : 8.2 + Math.abs(slant) * 3.5;
+		tilt = turnTilt(tilt, rng() < 0.5 ? 30 : 45, rng() < 0.5 ? -1 : 1);
+	}
+	return `<g id="${id}">${stripes.join("")}</g>`;
+}
+
+function turnTilt (tilt, step, sign) {
+	let next = tilt + sign * step;
+	while (next > 60) next -= step;
+	while (next < -60) next += step;
+	if (next === tilt || Math.abs(next) < 20) next = tilt > 0 ? -30 : 30;
+	return next;
+}
+
+function clipUV (u1, v1, u2, v2, len, depth) {
+	let t0 = 0;
+	let t1 = 1;
+	const du = u2 - u1;
+	const dv = v2 - v1;
+	const clip = (p, q) => {
+		if (Math.abs(p) < 1e-8) return q >= 0;
+		const t = q / p;
+		if (p < 0) {
+			if (t > t1) return false;
+			if (t > t0) t0 = t;
+		} else {
+			if (t < t0) return false;
+			if (t < t1) t1 = t;
+		}
+		return true;
+	};
+	if (!clip(-du, u1)) return null;
+	if (!clip(du, len - u1)) return null;
+	if (!clip(-dv, v1)) return null;
+	if (!clip(dv, depth - v1)) return null;
+	if (t1 - t0 < 0.12) return null;
+	return {u1: u1 + du * t0, v1: v1 + dv * t0, u2: u1 + du * t1, v2: v1 + dv * t1};
+}
+
+function clipOutsideRooms (seg, rects) {
+	const inside = (t) => {
+		const x = seg.x1 + (seg.x2 - seg.x1) * t;
+		const y = seg.y1 + (seg.y2 - seg.y1) * t;
+		return rects.some(rect => x > rect.x && x < rect.x + rect.w && y > rect.y && y < rect.y + rect.h);
+	};
+	if (inside(0) && inside(1)) return null;
+	let t0 = 0;
+	let t1 = 1;
+	if (inside(0)) t0 = findEdge(inside, 0, 1, true);
+	if (inside(t1)) t1 = findEdge(inside, t0, t1, false);
+	for (let step = 0; step < 8; step++) {
+		const mid = (t0 + t1) / 2;
+		if (inside(mid)) t1 = mid;
+	}
+	if (t1 - t0 < 0.12) return null;
+	return {
+		x1: seg.x1 + (seg.x2 - seg.x1) * t0,
+		y1: seg.y1 + (seg.y2 - seg.y1) * t0,
+		x2: seg.x1 + (seg.x2 - seg.x1) * t1,
+		y2: seg.y1 + (seg.y2 - seg.y1) * t1,
+	};
+}
+
+function findEdge (inside, lo, hi, leaving) {
+	for (let i = 0; i < 10; i++) {
+		const mid = (lo + hi) / 2;
+		if (inside(mid) === leaving) lo = mid;
+		else hi = mid;
+	}
+	return leaving ? hi : lo;
+}
+
+function clipAgainstDrawn (seg, drawn) {
+	let tEnd = 1;
+	let crossed = false;
+	for (const other of drawn) {
+		if (parallelOverlap(seg, other)) return null;
+		const t = segmentHit(seg, other);
+		if (t != null && t < tEnd) {
+			tEnd = t * 0.94;
+			crossed = true;
+		}
+	}
+	if (tEnd < 0.18) return null;
+	return {
+		crossed,
+		seg: {
+			x1: seg.x1,
+			y1: seg.y1,
+			x2: seg.x1 + (seg.x2 - seg.x1) * tEnd,
+			y2: seg.y1 + (seg.y2 - seg.y1) * tEnd,
+		},
+	};
+}
+
+function segmentHit (a, b) {
+	const rx = a.x2 - a.x1;
+	const ry = a.y2 - a.y1;
+	const sx = b.x2 - b.x1;
+	const sy = b.y2 - b.y1;
+	const den = rx * sy - ry * sx;
+	if (Math.abs(den) < 1e-6) return null;
+	const qpx = b.x1 - a.x1;
+	const qpy = b.y1 - a.y1;
+	const t = (qpx * sy - qpy * sx) / den;
+	const u = (qpx * ry - qpy * rx) / den;
+	if (t > 0.06 && t < 0.98 && u > 0.06 && u < 0.98) return t;
+	return null;
+}
+
+function parallelOverlap (a, b) {
+	const ax = a.x2 - a.x1;
+	const ay = a.y2 - a.y1;
+	const bx = b.x2 - b.x1;
+	const by = b.y2 - b.y1;
+	const la = Math.hypot(ax, ay);
+	const lb = Math.hypot(bx, by);
+	if (la < 1 || lb < 1) return false;
+	if (Math.abs((ax * bx + ay * by) / (la * lb)) < 0.94) return false;
+	const mx = (b.x1 + b.x2) / 2 - a.x1;
+	const my = (b.y1 + b.y2) / 2 - a.y1;
+	const dist = Math.abs(mx * ay - my * ax) / la;
+	if (dist > 1.4) return false;
+	const t = (mx * ax + my * ay) / (la * la);
+	return t > 0 && t < 1;
+}
+
+function segLen (seg) {
+	return Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
 }
 
 function jitterEdge (x1, y1, x2, y2, out, rng) {
@@ -493,7 +687,8 @@ function sameDungeon (dungeon, state) {
 		&& dungeon.seed === state.seed
 		&& dungeonTagKey(dungeon.tags) === dungeonTagKey(state.tags)
 		&& dungeon.rooms?.length
-		&& dungeon.story);
+		&& dungeon.story
+		&& typeof dungeon.built === "boolean");
 }
 
 function newSeed () {
