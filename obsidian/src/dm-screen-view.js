@@ -1484,23 +1484,58 @@ export function renderDmScreen (listEl, readerEl, {plugin, board, onBoardChange,
 					if (Number(combatant.tempHp) > 0) {
 						row.createEl("span", {cls: "fiveetools-dmscreen__encmeta", text: `temp ${combatant.tempHp}`});
 					}
-					const cond = row.createEl("select", {
-						cls: "fiveetools-dmscreen__enccond",
-						attr: {title: "Condition"},
-					});
-					cond.createEl("option", {attr: {value: ""}, text: "—"});
+					const condBox = row.createDiv({cls: "fiveetools-dmscreen__enccond"});
+					const chips = condBox.createDiv({cls: "fiveetools-dmscreen__encchips"});
+					const line = condBox.createDiv({cls: "fiveetools-dmscreen__encline"});
+					const cond = line.createEl("select", {attr: {title: "Condition"}});
+					cond.createEl("option", {attr: {value: ""}, text: "Condition"});
 					for (const it of CONDITIONS) {
 						cond.createEl("option", {attr: {value: it.id}, text: it.label});
 					}
-					cond.value = combatant.condition || "";
-					if (combatant.condition && cond.value !== combatant.condition) {
-						cond.createEl("option", {attr: {value: combatant.condition}, text: combatant.condition});
-						cond.value = combatant.condition;
-					}
+					const custom = line.createEl("input", {
+						cls: "fiveetools-no-clear",
+						attr: {type: "text", placeholder: "Custom", title: "Custom condition"},
+					});
+					const paintChips = () => {
+						chips.empty();
+						for (const id of conditionList(combatant)) {
+							const label = conditionName(id);
+							const chip = chips.createEl("button", {
+								cls: "fiveetools-dmscreen__encchip",
+								attr: {type: "button", title: `Remove ${label}`},
+								text: `${label} ×`,
+							});
+							chip.addEventListener("click", (evt) => {
+								evt.preventDefault();
+								evt.stopPropagation();
+								writeConditions(combatant, conditionList(combatant).filter(it => it !== id));
+								commitEncounter(session);
+								paintChips();
+							});
+						}
+					};
+					const addCondition = (value) => {
+						const text = String(value || "").trim();
+						if (!text) return;
+						const have = conditionList(combatant);
+						if (have.some(it => it.toLowerCase() === text.toLowerCase())) return;
+						writeConditions(combatant, have.concat(text));
+						commitEncounter(session);
+						paintChips();
+					};
+					paintChips();
 					cond.addEventListener("click", (evt) => evt.stopPropagation());
 					cond.addEventListener("change", () => {
-						combatant.condition = cond.value || "";
-						commitEncounter(session);
+						addCondition(cond.value);
+						cond.value = "";
+					});
+					custom.addEventListener("click", (evt) => evt.stopPropagation());
+					custom.addEventListener("keydown", (evt) => {
+						if (evt.key !== "Enter") return;
+						evt.preventDefault();
+						addCondition(custom.value);
+						custom.value = "";
+						custom.focus();
 					});
 					minus.addEventListener("click", (evt) => {
 						evt.stopPropagation();
@@ -1828,6 +1863,30 @@ function appendTaggedText (host, text) {
 		host.textContent = "";
 		appendTextWithDiceRollers(host, raw);
 	}
+}
+
+function conditionList (combatant) {
+	if (Array.isArray(combatant?.conditions)) {
+		return combatant.conditions.map(it => String(it || "").trim()).filter(Boolean);
+	}
+	const one = String(combatant?.condition || "").trim();
+	return one ? [one] : [];
+}
+
+function conditionName (id) {
+	const key = String(id || "");
+	return CONDITIONS.find(it => it.id === key)?.label || key;
+}
+
+function writeConditions (combatant, list) {
+	const next = [];
+	for (const item of list) {
+		const text = String(item || "").trim();
+		if (!text || next.some(it => it.toLowerCase() === text.toLowerCase())) continue;
+		next.push(text);
+	}
+	combatant.conditions = next;
+	combatant.condition = next[0] || "";
 }
 
 function pinDocs (term) {

@@ -1109,10 +1109,50 @@ a.fiveetools-inline-link {
 
 .fiveetools-dmscreen__enccond {
 	flex: 1 1 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
 	width: 100%;
 	max-width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
+}
+
+.fiveetools-dmscreen__encchips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.fiveetools-dmscreen__encchips:empty {
+	display: none;
+}
+
+.fiveetools-dmscreen__encchip {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	padding: 0 8px;
+	cursor: pointer;
+}
+
+.fiveetools-dmscreen__enccond select,
+.fiveetools-dmscreen__enccond input {
+	box-sizing: border-box;
+}
+
+.fiveetools-dmscreen__encline {
+	display: flex;
+	gap: 4px;
+	min-width: 0;
+}
+
+.fiveetools-dmscreen__encline select,
+.fiveetools-dmscreen__encline input {
+	flex: 1 1 0;
+	width: auto;
+	min-width: 0;
 }
 
 .fiveetools-dmscreen__enchp {

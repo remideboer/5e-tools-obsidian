@@ -783,7 +783,9 @@ export function renderEncounterComposer (formEl, resultEl, {
 				paintRoster();
 			},
 			onCondition: (combatant, nextCond) => {
-				combatant.condition = nextCond;
+				const text = String(nextCond || "").trim();
+				combatant.condition = text;
+				combatant.conditions = text ? [text] : [];
 				emit();
 				paintRoster();
 			},

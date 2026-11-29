@@ -492,7 +492,9 @@ export function renderCampaignManager (formEl, resultEl, {
 							void persist().catch((e) => new Notice(e.message || "Could not save temp HP."));
 						},
 						onCondition: (nextCond) => {
-							combatant.condition = nextCond;
+							const text = String(nextCond || "").trim();
+							combatant.condition = text;
+							combatant.conditions = text ? [text] : [];
 							paintRoster();
 							void persist().catch((e) => new Notice(e.message || "Could not save condition."));
 						},

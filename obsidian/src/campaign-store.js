@@ -75,6 +75,18 @@ export function slugify (name) {
 	return slug || "campaign";
 }
 
+function conditionTexts (it) {
+	if (Array.isArray(it?.conditions)) {
+		return it.conditions.map(item => String(item || "").trim()).filter(Boolean);
+	}
+	const one = String(it?.condition || "").trim();
+	return one ? [one] : [];
+}
+
+function conditionText (it) {
+	return conditionTexts(it)[0] || "";
+}
+
 export function snapshotCombatants (combatants) {
 	return (combatants || []).map(it => ({
 		id: it.id || "",
@@ -82,7 +94,8 @@ export function snapshotCombatants (combatants) {
 		hp: it.hpCurrent ?? it.hp ?? null,
 		hpMax: it.hpMax ?? null,
 		tempHp: it.tempHp ?? 0,
-		condition: it.condition || "",
+		condition: conditionText(it),
+		conditions: conditionTexts(it),
 		ac: it.ac ?? null,
 		cr: it.cr ?? "",
 		dex: it.dex ?? null,
@@ -102,7 +115,8 @@ export function combatantsFromSnapshot (snapshot) {
 		hpMax: it.hpMax ?? 0,
 		hpCurrent: it.hpCurrent ?? it.hp ?? it.hpMax ?? 0,
 		tempHp: it.tempHp ?? 0,
-		condition: it.condition || "",
+		condition: conditionText(it),
+		conditions: conditionTexts(it),
 	}));
 }
 
