@@ -1468,7 +1468,7 @@ export function renderDmScreen (listEl, readerEl, {plugin, board, onBoardChange,
 						attr: {type: "button", title: "−1 HP"},
 					});
 					const input = hp.createEl("input", {
-						cls: "fiveetools-dmscreen__hpinput",
+						cls: "fiveetools-dmscreen__hpinput fiveetools-no-clear",
 						attr: {type: "number", value: String(combatant.hpCurrent ?? 0), title: "Current HP"},
 					});
 					hp.createEl("span", {cls: "fiveetools-dmscreen__hpmax", text: `/${combatant.hpMax ?? 0}`});
@@ -1478,14 +1478,30 @@ export function renderDmScreen (listEl, readerEl, {plugin, board, onBoardChange,
 						attr: {type: "button", title: "+1 HP"},
 					});
 					const step = hp.createEl("input", {
-						cls: "fiveetools-dmscreen__countstep",
+						cls: "fiveetools-dmscreen__countstep fiveetools-no-clear",
 						attr: {type: "number", title: "Amount to add or subtract"},
 					});
-					const extra = [];
-					if (Number(combatant.tempHp) > 0) extra.push(`temp ${combatant.tempHp}`);
-					const cond = conditionLabel(combatant.condition);
-					if (cond) extra.push(cond);
-					if (extra.length) row.createEl("span", {cls: "fiveetools-dmscreen__encmeta", text: extra.join("  ")});
+					if (Number(combatant.tempHp) > 0) {
+						row.createEl("span", {cls: "fiveetools-dmscreen__encmeta", text: `temp ${combatant.tempHp}`});
+					}
+					const cond = row.createEl("select", {
+						cls: "fiveetools-dmscreen__enccond",
+						attr: {title: "Condition"},
+					});
+					cond.createEl("option", {attr: {value: ""}, text: "—"});
+					for (const it of CONDITIONS) {
+						cond.createEl("option", {attr: {value: it.id}, text: it.label});
+					}
+					cond.value = combatant.condition || "";
+					if (combatant.condition && cond.value !== combatant.condition) {
+						cond.createEl("option", {attr: {value: combatant.condition}, text: combatant.condition});
+						cond.value = combatant.condition;
+					}
+					cond.addEventListener("click", (evt) => evt.stopPropagation());
+					cond.addEventListener("change", () => {
+						combatant.condition = cond.value || "";
+						commitEncounter(session);
+					});
 					minus.addEventListener("click", (evt) => {
 						evt.stopPropagation();
 						setHp(combatant, adjustHp(combatant.hpCurrent, combatant.hpMax, -stepAmount(step.value)));
@@ -1812,12 +1828,6 @@ function appendTaggedText (host, text) {
 		host.textContent = "";
 		appendTextWithDiceRollers(host, raw);
 	}
-}
-
-function conditionLabel (id) {
-	const key = String(id || "");
-	if (!key) return "";
-	return CONDITIONS.find(it => it.id === key)?.label || key;
 }
 
 function pinDocs (term) {

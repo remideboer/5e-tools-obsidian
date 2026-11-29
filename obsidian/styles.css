@@ -1063,6 +1063,8 @@ a.fiveetools-inline-link {
 }
 
 .fiveetools-dmscreen__encrow {
+	flex-wrap: wrap;
+	align-items: center;
 	padding-left: 10px;
 	font-size: 0.92em;
 }
@@ -1071,7 +1073,7 @@ a.fiveetools-inline-link {
 	display: flex;
 	align-items: center;
 	gap: 4px;
-	flex: 1 1 auto;
+	flex: 1 1 100%;
 	min-width: 0;
 }
 
@@ -1105,21 +1107,36 @@ a.fiveetools-inline-link {
 	white-space: nowrap;
 }
 
+.fiveetools-dmscreen__enccond {
+	flex: 1 1 100%;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
 .fiveetools-dmscreen__enchp {
 	display: flex;
 	align-items: center;
 	gap: 2px;
-	flex: 0 0 auto;
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
-.fiveetools-dmscreen__hpinput {
-	width: 2.75em;
+.fiveetools-dmscreen__enchp .fiveetools-dmscreen__hpinput {
+	width: calc(4.25em + 2ch);
 	padding: 0 2px;
 	text-align: center;
+	font-weight: 700;
+}
+
+.fiveetools-dmscreen__enchp .fiveetools-dmscreen__countstep {
+	width: calc(2.2em + 2ch);
 }
 
 .fiveetools-dmscreen__hpmax {
 	font-size: 12px;
+	font-weight: 700;
 	color: var(--text-muted);
 	white-space: nowrap;
 }
