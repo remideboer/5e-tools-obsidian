@@ -1505,6 +1505,10 @@ export function renderDmScreen (listEl, readerEl, {plugin, board, onBoardChange,
 								attr: {type: "button", title: `Remove ${label}`},
 								text: `${label} ×`,
 							});
+							const doc = findEntityDoc(label, {categoriesExact: ["condition"]});
+							if (doc && String(doc.n || "").toLowerCase() === label.toLowerCase()) {
+								attachHoverCard(chip, plugin, () => doc);
+							}
 							chip.addEventListener("click", (evt) => {
 								evt.preventDefault();
 								evt.stopPropagation();
