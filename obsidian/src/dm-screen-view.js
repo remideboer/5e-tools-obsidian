@@ -1321,8 +1321,15 @@ export function renderDmScreen (listEl, readerEl, {plugin, board, onBoardChange,
 			attr: {placeholder: "Note", rows: "1"},
 		});
 		const fit = () => {
+			const scroller = area.closest(".fiveetools-dmscreen__column");
+			const top = scroller?.scrollTop ?? 0;
 			area.style.height = "auto";
 			area.style.height = `${area.scrollHeight}px`;
+			if (!scroller) return;
+			scroller.scrollTop = top;
+			requestAnimationFrame(() => {
+				if (scroller.isConnected) scroller.scrollTop = top;
+			});
 		};
 		area.value = panel.text || "";
 		fit();
