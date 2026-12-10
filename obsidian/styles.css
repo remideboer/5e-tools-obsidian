@@ -559,6 +559,39 @@ a.fiveetools-inline-link {
 	width: 560px;
 }
 
+/* iPad / phone: side columns are too tight at desktop sizes. */
+body.is-mobile .fiveetools-library__listcol:not(.is-collapsed) {
+	width: 360px;
+	min-width: 360px;
+}
+
+body.is-mobile .fiveetools-dmscreen__column:not(.is-collapsed) {
+	flex-basis: 360px;
+	width: 360px;
+}
+
+body.is-mobile .fiveetools-dmscreen__column.is-wide:not(.is-collapsed) {
+	flex-basis: 720px;
+	width: 720px;
+}
+
+body.is-mobile .fiveetools-library__listcol--dpr:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol--sim:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol--size:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol--random:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol--dungeon:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol--table:not(.is-collapsed) {
+	width: 360px;
+	max-width: 360px;
+}
+
+body.is-mobile .fiveetools-library__listcol--encounter:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol--homebrew:not(.is-collapsed),
+body.is-mobile .fiveetools-library__listcol:has(.fiveetools-campaign--encounter):not(.is-collapsed) {
+	width: 640px;
+	min-width: 480px;
+}
+
 .fiveetools-dmscreen__column.is-collapsed {
 	flex-basis: 36px;
 	width: 36px;
